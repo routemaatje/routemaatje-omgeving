@@ -61,7 +61,8 @@ jobs:
           cfg = {"directory": "/mnt/osm", "extracts": [{"output": k + ".osm.pbf", "bbox": [round(b[0] - 0.15, 2), round(b[1] - 0.15, 2), round(b[2] + 0.15, 2), round(b[3] + 0.15, 2)]} for k, b in kern.items()]}
           json.dump(cfg, open("cfg.json", "w"))
           PY
-          osmium extract -c cfg.json --strategy=smart --overwrite europa.osm.pbf
+          python3 -c "import json;c=json.load(open('cfg.json'));e=c['extracts'];[json.dump({'directory':c['directory'],'extracts':e[i:i+2]},open('cfg-%d.json'%(i//2),'w')) for i in range(0,len(e),2)]"
+          for c in cfg-*.json; do echo "== $c"; osmium extract -c "$c" --strategy=smart --overwrite europa.osm.pbf; done
           rm -f europa.osm.pbf
           ls -lh
 
