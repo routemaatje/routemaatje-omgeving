@@ -61,3 +61,32 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload data "water-${{ matrix.land }}.ndjson.gz" --clobber -R "$GITHUB_REPOSITORY"
+
+  # Denemarken, Kroatie, Slovenie en Griekenland staan niet op de OSM-France-spiegel: uit het Europa-bestand van GWDG.
+  rest:
+    needs: release
+    name: dk hr si gr
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gereedschap
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+          python3 -m pip install --quiet shapely
+      - name: Europa ophalen en filteren
+        run: |
+          sudo mkdir -p /mnt/osm && sudo chown "$USER" /mnt/osm
+          curl -fSL --connect-timeout 30 --retry 5 --retry-delay 30 --retry-all-errors -C - \
+            -A "Routemaatje-Waterwijzer (info@routemaatje.nl)" -o /mnt/osm/europa.osm.pbf \
+            https://ftp.gwdg.de/pub/misc/openstreetmap/download.geofabrik.de/europe-latest.osm.pbf
+          osmium tags-filter /mnt/osm/europa.osm.pbf nwr/amenity=water_point,sanitary_dump_station,shower -o water.osm.pbf
+          rm /mnt/osm/europa.osm.pbf
+          osmium export water.osm.pbf -f geojsonseq -u type_id -o europa.geojsonseq
+      - name: Per land verdelen en publiceren
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 5 -o grenzen.geojson https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_0_countries.geojson
+          python3 water_rest.py grenzen.geojson europa.geojsonseq dk,hr,si,gr
+          gh release upload data water-dk.ndjson.gz water-hr.ndjson.gz water-si.ndjson.gz water-gr.ndjson.gz --clobber -R "$GITHUB_REPOSITORY"
