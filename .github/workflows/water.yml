@@ -1,0 +1,63 @@
+name: Waterpunten
+
+# Elke maandag en handmatig. Haalt tankpunten, loosplekken en douches uit OpenStreetMap (ODbL).
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release view data -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create data -R "$GITHUB_REPOSITORY" --title data --notes "Kaartdata (OpenStreetMap, ODbL)"
+
+  land:
+    needs: release
+    name: ${{ matrix.land }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - { land: nl, pad: netherlands }
+          - { land: be, pad: belgium }
+          - { land: lu, pad: luxembourg }
+          - { land: de, pad: germany }
+          - { land: fr, pad: france }
+          - { land: at, pad: austria }
+          - { land: ch, pad: switzerland }
+          - { land: it, pad: italy }
+          - { land: es, pad: spain }
+          - { land: pt, pad: portugal }
+          - { land: gb, pad: united_kingdom }
+          - { land: ie, pad: ireland }
+          - { land: se, pad: sweden }
+          - { land: "no", pad: norway }
+          - { land: pl, pad: poland }
+          - { land: cz, pad: czech_republic }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gereedschap
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+      - name: Kaartbestand ophalen
+        run: |
+          curl -fsSL --retry 5 --retry-delay 30 --retry-all-errors \
+            -A "Routemaatje-Waterwijzer (info@routemaatje.nl)" -o land.osm.pbf \
+            "https://download.openstreetmap.fr/extracts/europe/${{ matrix.pad }}-latest.osm.pbf"
+      - name: Filteren
+        run: |
+          osmium tags-filter land.osm.pbf nwr/amenity=water_point,sanitary_dump_station,shower -o water.osm.pbf
+          osmium export water.osm.pbf -f geojsonseq -u type_id -o water.geojsonseq
+          python3 water.py "${{ matrix.land }}" water.geojsonseq "water-${{ matrix.land }}.ndjson.gz"
+      - name: Publiceren
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload data "water-${{ matrix.land }}.ndjson.gz" --clobber -R "$GITHUB_REPOSITORY"
