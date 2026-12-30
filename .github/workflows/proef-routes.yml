@@ -50,6 +50,8 @@ jobs:
         run: osmium tags-filter land.osm.pbf r/route=hiking,foot,bicycle,mtb,ferry w/route=ferry nwr/tourism=viewpoint,attraction,picnic_site,museum,artwork,information,camp_site,caravan_site nwr/historic=castle,ruins,monument,memorial nwr/man_made=windmill,watermill,lighthouse nwr/amenity=cafe,restaurant,drinking_water,toilets,charging_station,pub,ice_cream,bench,shelter,parking,bicycle_repair_station,bicycle_rental nwr/leisure=picnic_table,swimming_area,playground,bird_hide nwr/shop=bicycle,bakery,supermarket,farm nwr/natural=peak,spring nwr/waterway=waterfall nwr/emergency=defibrillator n/rwn_ref n/rcn_ref -o klein.osm.pbf && rm land.osm.pbf
       - run: python3 routes.py klein.osm.pbf ${{ matrix.land }}
       - run: cat uit/rapport-${{ matrix.land }}.md >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        run: python3 meld.py
       - uses: actions/upload-artifact@v4
         with:
           name: eropuit-${{ matrix.land }}
@@ -97,6 +99,8 @@ jobs:
       - if: always()
         run: cat uit/rapport-*.md >> "$GITHUB_STEP_SUMMARY"
       - if: always()
+        run: python3 meld.py
+      - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: eropuit-rest
@@ -109,6 +113,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 open_lu.py
+      - if: always()
+        run: python3 meld.py
       - uses: actions/upload-artifact@v4
         with:
           name: eropuit-lu-officieel
