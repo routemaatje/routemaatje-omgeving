@@ -1,0 +1,24 @@
+name: Proef Eropuit Luxemburg officieel
+on:
+  workflow_dispatch:
+  push:
+    branches: [proef-eropuit]
+    paths: [open_lu.py, meld.py, .github/workflows/proef-lu.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  luxemburg-officieel:
+    name: Officiele routes Luxemburg
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 open_lu.py
+      - if: always()
+        run: python3 meld.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eropuit-lu-officieel
+          path: uit/

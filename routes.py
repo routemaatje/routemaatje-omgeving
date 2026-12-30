@@ -175,6 +175,12 @@ def rapport(land, lijst, bij, campings):
                          ("met iets onderweg", lambda r: r["onderweg"])):
             n = sum(1 for r in rs if f(r))
             uit.append(f"- {label}: {n} ({round(100 * n / len(rs)) if rs else 0}%)")
+        # kant-en-klare dagroutes: geen los stukje van een knooppuntennetwerk, 2 tot 60 km, volledig
+        dag = {r["id"]: r for r in rs if not r["knooppuntnetwerk"] and r["compleet"] and 2 <= r["km"] <= 60}
+        rond = {i for i, r in dag.items() if r["rondje"]}
+        uit += [f"- dagroutes: {len(dag)}", f"- dagrondjes: {len(rond)}",
+                f"- campings met dagroute binnen 3 km: {sum(1 for v in bij.values() if any(i in dag for i in v))}",
+                f"- campings met dagrondje binnen 3 km: {sum(1 for v in bij.values() if any(i in rond for i in v))}"]
     return "\n".join(uit) + "\n"
 
 def main(pad, land, map_="uit"):

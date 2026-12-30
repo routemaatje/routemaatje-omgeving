@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [proef-eropuit]
+    paths: [routes.py, test/test_routes.py]
 
 permissions:
   contents: read
@@ -104,18 +105,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: eropuit-rest
-          path: uit/
-
-  luxemburg-officieel:
-    name: Officiele routes Luxemburg
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - run: python3 open_lu.py
-      - if: always()
-        run: python3 meld.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: eropuit-lu-officieel
           path: uit/

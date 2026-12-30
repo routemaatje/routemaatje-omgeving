@@ -10,4 +10,4 @@ for pad in sorted(glob.glob("uit/rapport-*.md")):
     meld(pad[4:-3], open(pad, encoding="utf-8").read())
 for pad in glob.glob("uit/lu-overzicht.json"):
     d = json.load(open(pad, encoding="utf-8"))
-    meld("lu-overzicht", "\n".join(f"{len(x['bestanden'])} | {x['licentie']} | {x['titel']}" for x in d))
+    meld("lu-overzicht", "\n".join(f"{len(x['bestanden'])} | {x['licentie']} | {','.join(x.get('formaten', []))} | {x.get('fout', '')[:80]} | {x['titel']}" for x in d))

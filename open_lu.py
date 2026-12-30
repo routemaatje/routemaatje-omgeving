@@ -16,17 +16,20 @@ for zoek in ("sentiers de randonnee", "pistes cyclables", "vtt"):
         if d["id"] in gezien:
             continue
         gezien.add(d["id"])
-        regel = {"titel": d["title"], "slug": d["slug"], "licentie": d.get("license"), "bestanden": []}
+        regel = {"titel": d["title"], "slug": d["slug"], "licentie": d.get("license"), "bestanden": [],
+                 "formaten": sorted({(r.get("format") or "?").lower() for r in d.get("resources", [])})}
         overzicht.append(regel)
         if d.get("license") != "cc-zero":
             continue
-        geo = [r for r in d.get("resources", []) if "geojson" in ((r.get("format") or "") + r.get("url", "")).lower()]
+        geo = [r for r in d.get("resources", []) if any(x in ((r.get("format") or "") + " " + r.get("url", "")).lower()
+                                                       for x in ("geojson", "gpkg", "shp", "shape", "kml", "gpx", "zip"))]
         geo.sort(key=lambda r: r.get("last_modified") or "", reverse=True)
         for r in geo[:3]:
             if time.time() - START > 900 or (r.get("filesize") or 0) > 100_000_000:
                 continue
             print(d["slug"], r["url"], flush=True)
-            naam = f"lu-{d['slug'][:60]}-{len(regel['bestanden'])}.geojson"
+            staart = os.path.splitext(urllib.parse.urlparse(r["url"]).path)[1][:8] or "." + (r.get("format") or "dat").lower()
+            naam = f"lu-{d['slug'][:60]}-{len(regel['bestanden'])}{staart}"
             try:
                 open("uit/" + naam, "wb").write(haal(r["url"]))
                 regel["bestanden"].append(naam)
