@@ -1,0 +1,50 @@
+name: Proef Eropuit routes
+
+# Proef: verandert niets aan de bestaande berekeningen of de release "data".
+on:
+  workflow_dispatch:
+  push:
+    branches: [proef-eropuit]
+
+permissions:
+  contents: read
+
+jobs:
+  proef:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { land: lu, naam: luxembourg }
+          - { land: nl, naam: netherlands }
+          - { land: be, naam: belgium }
+          - { land: at, naam: austria }
+          - { land: ch, naam: switzerland }
+          - { land: it, naam: italy }
+          - { land: es, naam: spain }
+          - { land: pt, naam: portugal }
+          - { land: gb, naam: united_kingdom }
+          - { land: no, naam: norway }
+          - { land: se, naam: sweden }
+          - { land: pl, naam: poland }
+          - { land: cz, naam: czech_republic }
+          - { land: fi, naam: finland }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool && python3 -m pip install --quiet osmium
+      - run: python3 test/test_routes.py
+      - name: Landbestand ophalen
+        run: |
+          curl -fSL --retry 3 -A "Routemaatje-omgeving (info@routemaatje.nl)" -o land.osm.pbf https://download.geofabrik.de/europe/${{ matrix.naam }}-latest.osm.pbf \
+          || curl -fSL --retry 3 -A "Routemaatje-omgeving (info@routemaatje.nl)" -o land.osm.pbf https://download.openstreetmap.fr/extracts/europe/${{ matrix.naam }}-latest.osm.pbf
+      - name: Alleen het nodige overhouden
+        run: osmium tags-filter land.osm.pbf r/route=hiking,foot,bicycle,mtb nwr/tourism=camp_site,caravan_site,viewpoint,attraction,picnic_site nwr/historic=castle nwr/man_made=windmill nwr/amenity=cafe,restaurant,drinking_water,toilets,charging_station nwr/leisure=picnic_table nwr/shop=bicycle n/rwn_ref n/rcn_ref -o klein.osm.pbf && rm land.osm.pbf
+      - run: python3 routes.py klein.osm.pbf ${{ matrix.land }}
+      - run: cat uit/rapport-${{ matrix.land }}.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eropuit-${{ matrix.land }}
+          path: uit/
