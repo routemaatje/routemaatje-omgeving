@@ -42,6 +42,10 @@ def buren(p):
     x, y = cel(p)
     return [(x + i, y + j) for i in (-1, 0, 1) for j in (-1, 0, 1)]
 
+def fijn(p):
+    # cellen van minstens 150 m (tot 70 graden noorderbreedte), zodat de buurcellen volstaan
+    return (int(p[0] / 0.0015), int(p[1] / 0.004))
+
 def verdicht(lijn, stap=100):
     for a, b in zip(lijn, lijn[1:]):
         n = max(1, int(meter(a, b) // stap) + 1)
@@ -128,19 +132,26 @@ def bouw(routes, wegen, pois, knopen):
 def koppel(lijst, pois, campings, extra):
     raster = collections.defaultdict(list)
     for soort, naam, p in pois:
-        raster[cel(p)].append((soort, naam, p))
+        raster[fijn(p)].append((soort, naam, p))
     camp = collections.defaultdict(list)
     for c in campings:
         camp[cel(c[2])].append(c)
     bij = collections.defaultdict(dict)
     for r in lijst:
-        langs = {}
+        langs, gezien = {}, set()
         for lijn in r["lijnen"]:
             for q in verdicht(lijn):
-                for k in buren(q):
+                fx, fy = fijn(q)
+                for k in ((fx + i, fy + j) for i in (-1, 0, 1) for j in (-1, 0, 1)):
                     for i, x in enumerate(raster.get(k, ())):
-                        if meter(q, x[2]) <= LANGS:
+                        if (k, i) not in langs and meter(q, x[2]) <= LANGS:
                             langs[(k, i)] = x
+                # campings: een keer per blokje van ongeveer 100 m is genoeg
+                blok = (int(q[0] / 0.001), int(q[1] / 0.0015))
+                if blok in gezien:
+                    continue
+                gezien.add(blok)
+                for k in buren(q):
                     for cid, _, p in camp.get(k, ()):
                         d = meter(q, p)
                         if d <= BIJ_CAMPING and d < bij[cid].get(r["id"], 1e9):

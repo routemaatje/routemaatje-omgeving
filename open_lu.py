@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Haalt de officiele wandel- en fietsroutes van data.public.lu op, alleen bij een vrije licentie (CC0)."""
-import json, os, urllib.parse, urllib.request
+import json, os, time, urllib.parse, urllib.request
+
+START = time.time()
 
 def haal(url):
     v = urllib.request.Request(url, headers={"User-Agent": "Routemaatje-omgeving (info@routemaatje.nl)"})
@@ -18,9 +20,12 @@ for zoek in ("sentiers de randonnee", "pistes cyclables", "vtt"):
         overzicht.append(regel)
         if d.get("license") != "cc-zero":
             continue
-        for r in d.get("resources", []):
-            if "geojson" not in ((r.get("format") or "") + r.get("url", "")).lower():
+        geo = [r for r in d.get("resources", []) if "geojson" in ((r.get("format") or "") + r.get("url", "")).lower()]
+        geo.sort(key=lambda r: r.get("last_modified") or "", reverse=True)
+        for r in geo[:3]:
+            if time.time() - START > 900 or (r.get("filesize") or 0) > 100_000_000:
                 continue
+            print(d["slug"], r["url"], flush=True)
             naam = f"lu-{d['slug'][:60]}-{len(regel['bestanden'])}.geojson"
             try:
                 open("uit/" + naam, "wb").write(haal(r["url"]))
