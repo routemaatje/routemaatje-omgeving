@@ -13,7 +13,23 @@ POI = {("tourism", "viewpoint"): "uitzicht", ("tourism", "attraction"): "beziens
        ("amenity", "cafe"): "horeca", ("amenity", "restaurant"): "horeca",
        ("tourism", "picnic_site"): "picknick", ("leisure", "picnic_table"): "picknick",
        ("amenity", "drinking_water"): "water", ("amenity", "toilets"): "toilet",
-       ("amenity", "charging_station"): "oplaadpunt", ("shop", "bicycle"): "fietsenmaker"}
+       ("amenity", "charging_station"): "oplaadpunt", ("shop", "bicycle"): "fietsenmaker",
+       ("tourism", "museum"): "museum", ("tourism", "artwork"): "kunstwerk",
+       ("tourism", "information"): "infopunt", ("historic", "ruins"): "ruine",
+       ("historic", "monument"): "monument", ("historic", "memorial"): "gedenkteken",
+       ("man_made", "watermill"): "molen", ("man_made", "lighthouse"): "vuurtoren",
+       ("natural", "peak"): "top", ("waterway", "waterfall"): "waterval",
+       ("natural", "spring"): "bron", ("leisure", "swimming_area"): "zwemplek",
+       ("leisure", "playground"): "speeltuin", ("leisure", "bird_hide"): "vogelkijkhut",
+       ("amenity", "pub"): "horeca", ("amenity", "ice_cream"): "ijs",
+       ("shop", "bakery"): "bakker", ("shop", "supermarket"): "supermarkt",
+       ("shop", "farm"): "boerderijwinkel", ("amenity", "bench"): "bankje",
+       ("amenity", "shelter"): "schuilplek", ("amenity", "parking"): "parkeren",
+       ("amenity", "bicycle_repair_station"): "reparatiepunt",
+       ("amenity", "bicycle_rental"): "fietsverhuur", ("emergency", "defibrillator"): "aed",}
+ROUTE_EXTRA = ("description", "description:nl", "website", "wikipedia", "wikidata", "operator",
+               "from", "to", "ascent", "descent", "distance", "roundtrip", "wheelchair")
+POI_EXTRA = ("website", "wikipedia", "wikidata", "wheelchair", "dog", "fee", "opening_hours", "ele")
 
 def meter(a, b):
     k = math.cos(math.radians((a[0] + b[0]) / 2))
@@ -42,7 +58,7 @@ def poi_soort(t):
             return naam
 
 def lees(pad):
-    routes, nodig = {}, set()
+    routes, nodig, extra = {}, set(), {}
     for r in osmium.FileProcessor(pad, osmium.osm.RELATION):
         t = dict(r.tags)
         if t.get("type") != "route" or t.get("route") not in SOORT:
@@ -68,13 +84,16 @@ def lees(pad):
             campings.append((("n" if o.is_node() else "w") + str(o.id), t.get("name"), p))
         soort = poi_soort(t)
         if soort:
+            meer = {k: t[k] for k in POI_EXTRA if k in t}
+            if meer:
+                extra[(t.get("name"), p)] = meer
             pois.append((soort, t.get("name"), p))
     knopen = {}
     for o in osmium.FileProcessor(pad, osmium.osm.NODE):
         for sleutel, s in (("rwn_ref", "wandel"), ("rcn_ref", "fiets")):
             if sleutel in o.tags:
                 knopen[(s, o.id)] = o.tags[sleutel]
-    return routes, wegen, pois, campings, knopen
+    return routes, wegen, pois, campings, knopen, extra
 
 def bouw(routes, wegen, pois, knopen):
     for rid, (t, leden) in routes.items():
@@ -97,7 +116,7 @@ def bouw(routes, wegen, pois, knopen):
                 if ref and (not knp or knp[-1] != ref):
                     knp.append(ref)
         yield {"id": rid, "soort": s, "naam": t.get("name") or t.get("ref"),
-               "netwerk": t.get("network"), "mtb_schaal": t.get("mtb:scale"), "markering": t.get("osmc:symbol"),
+               "netwerk": t.get("network"), "extra": {k: t[k] for k in ROUTE_EXTRA if k in t}, "mtb_schaal": t.get("mtb:scale"), "markering": t.get("osmc:symbol"),
                "knooppuntnetwerk": t.get("network:type") == "node_network",
                "km": round(lengte / 1000, 1),
                "compleet": len(delen) == len(leden),
@@ -106,7 +125,7 @@ def bouw(routes, wegen, pois, knopen):
                "veerpont": any(v for _, _, v in delen), "knooppunten": knp,
                "lijnen": [[(round(p[0], 5), round(p[1], 5)) for _, p in punten] for punten, _, _ in delen]}
 
-def koppel(lijst, pois, campings):
+def koppel(lijst, pois, campings, extra):
     raster = collections.defaultdict(list)
     for soort, naam, p in pois:
         raster[cel(p)].append((soort, naam, p))
@@ -126,7 +145,7 @@ def koppel(lijst, pois, campings):
                         d = meter(q, p)
                         if d <= BIJ_CAMPING and d < bij[cid].get(r["id"], 1e9):
                             bij[cid][r["id"]] = round(d)
-        r["onderweg"] = [{"soort": s, "naam": n, "lat": p[0], "lon": p[1]} for s, n, p in langs.values()]
+        r["onderweg"] = [{"soort": s, "naam": n, "lat": p[0], "lon": p[1], **extra.get((n, p), {})} for s, n, p in langs.values()]
     return bij
 
 def rapport(land, lijst, bij, campings):
@@ -148,9 +167,9 @@ def rapport(land, lijst, bij, campings):
     return "\n".join(uit) + "\n"
 
 def main(pad, land, map_="uit"):
-    routes, wegen, pois, campings, knopen = lees(pad)
+    routes, wegen, pois, campings, knopen, extra = lees(pad)
     lijst = list(bouw(routes, wegen, pois, knopen))
-    bij = koppel(lijst, pois, campings)
+    bij = koppel(lijst, pois, campings, extra)
     os.makedirs(map_, exist_ok=True)
     gebruikt = {i for v in bij.values() for i in v}
     with gzip.open(f"{map_}/routes-{land}.ndjson.gz", "wt", encoding="utf-8") as f:

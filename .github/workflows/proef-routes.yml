@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: proef-eropuit
+  cancel-in-progress: true
+
 jobs:
   proef:
     runs-on: ubuntu-latest
@@ -32,6 +36,8 @@ jobs:
           - { land: pl, naam: poland }
           - { land: cz, naam: czech_republic }
           - { land: fi, naam: finland }
+          - { land: fr, naam: france }
+          - { land: de, naam: germany }
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool && python3 -m pip install --quiet osmium
@@ -41,10 +47,69 @@ jobs:
           curl -fSL --retry 3 -A "Routemaatje-omgeving (info@routemaatje.nl)" -o land.osm.pbf https://download.geofabrik.de/europe/${{ matrix.naam }}-latest.osm.pbf \
           || curl -fSL --retry 3 -A "Routemaatje-omgeving (info@routemaatje.nl)" -o land.osm.pbf https://download.openstreetmap.fr/extracts/europe/${{ matrix.naam }}-latest.osm.pbf
       - name: Alleen het nodige overhouden
-        run: osmium tags-filter land.osm.pbf r/route=hiking,foot,bicycle,mtb nwr/tourism=camp_site,caravan_site,viewpoint,attraction,picnic_site nwr/historic=castle nwr/man_made=windmill nwr/amenity=cafe,restaurant,drinking_water,toilets,charging_station nwr/leisure=picnic_table nwr/shop=bicycle n/rwn_ref n/rcn_ref -o klein.osm.pbf && rm land.osm.pbf
+        run: osmium tags-filter land.osm.pbf r/route=hiking,foot,bicycle,mtb,ferry w/route=ferry nwr/tourism=viewpoint,attraction,picnic_site,museum,artwork,information,camp_site,caravan_site nwr/historic=castle,ruins,monument,memorial nwr/man_made=windmill,watermill,lighthouse nwr/amenity=cafe,restaurant,drinking_water,toilets,charging_station,pub,ice_cream,bench,shelter,parking,bicycle_repair_station,bicycle_rental nwr/leisure=picnic_table,swimming_area,playground,bird_hide nwr/shop=bicycle,bakery,supermarket,farm nwr/natural=peak,spring nwr/waterway=waterfall nwr/emergency=defibrillator n/rwn_ref n/rcn_ref -o klein.osm.pbf && rm land.osm.pbf
       - run: python3 routes.py klein.osm.pbf ${{ matrix.land }}
       - run: cat uit/rapport-${{ matrix.land }}.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: eropuit-${{ matrix.land }}
+          path: uit/
+
+  rest:
+    name: Rest van Europa
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool && python3 -m pip install --quiet osmium
+      - name: Europa ophalen en filteren
+        run: |
+          sudo mkdir -p /mnt/osm && sudo chown "$USER" /mnt/osm
+          curl -fSL --connect-timeout 30 --retry 5 --retry-delay 30 --retry-all-errors -C - -A "Routemaatje-omgeving (info@routemaatje.nl)" -o /mnt/osm/europa.osm.pbf https://ftp.gwdg.de/pub/misc/openstreetmap/download.geofabrik.de/europe-latest.osm.pbf
+          osmium tags-filter /mnt/osm/europa.osm.pbf r/route=hiking,foot,bicycle,mtb,ferry w/route=ferry nwr/tourism=viewpoint,attraction,picnic_site,museum,artwork,information,camp_site,caravan_site nwr/historic=castle,ruins,monument,memorial nwr/man_made=windmill,watermill,lighthouse nwr/amenity=cafe,restaurant,drinking_water,toilets,charging_station,pub,ice_cream,bench,shelter,parking,bicycle_repair_station,bicycle_rental nwr/leisure=picnic_table,swimming_area,playground,bird_hide nwr/shop=bicycle,bakery,supermarket,farm nwr/natural=peak,spring nwr/waterway=waterfall nwr/emergency=defibrillator n/rwn_ref n/rcn_ref -o /mnt/osm/klein.osm.pbf && rm /mnt/osm/europa.osm.pbf
+      - name: Per land verwerken
+        run: |
+          cat > land.py <<'PY'
+          import subprocess
+          kern = {
+              "dk": [7.9, 54.5, 15.3, 57.8],
+              "hr": [13.4, 42.3, 19.5, 46.6],
+              "hu": [16.0, 45.7, 22.95, 48.65],
+              "ee": [21.7, 57.4, 28.3, 59.75],
+              "ro": [20.2, 43.6, 29.8, 48.35],
+              "gr": [19.3, 34.7, 28.4, 41.8],
+              "lt": [20.9, 53.85, 26.9, 56.5],
+              "si": [13.35, 45.4, 16.65, 46.9],
+              "is": [-24.6, 63.3, -13.4, 66.6],
+              "ie": [-10.8, 51.3, -5.3, 55.5],
+          }
+          fout = []
+          for land, b in kern.items():
+              try:
+                  subprocess.run(["osmium", "extract", "-b", ",".join(map(str, b)), "--strategy=smart", "--overwrite", "/mnt/osm/klein.osm.pbf", "-o", f"/mnt/osm/{land}.osm.pbf"], check=True)
+                  subprocess.run(["python3", "routes.py", f"/mnt/osm/{land}.osm.pbf", land], check=True)
+              except subprocess.CalledProcessError:
+                  fout.append(land)
+          if fout:
+              raise SystemExit("Mislukt: " + ", ".join(fout))
+          PY
+          python3 land.py
+      - if: always()
+        run: cat uit/rapport-*.md >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eropuit-rest
+          path: uit/
+
+  luxemburg-officieel:
+    name: Officiele routes Luxemburg
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 open_lu.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eropuit-lu-officieel
           path: uit/
