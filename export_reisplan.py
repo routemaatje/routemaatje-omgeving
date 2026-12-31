@@ -63,6 +63,29 @@ def plak(lijnen):
             uit.append(volg(volg(list(l))[::-1]))
     return uit
 
+def stukken(lijst, lang=20, kort=5):
+    """Lange of over de grens lopende fietsroutes in stukken van ongeveer 20 km, zodat er bij de camping toch iets te fietsen is."""
+    uit = []
+    for r in lijst:
+        if r["soort"] != "fiets" or r.get("knooppuntnetwerk") or (r["compleet"] and r["km"] <= 60):
+            continue
+        delen = []
+        for l in plak(r["lijnen"]):
+            m = [0.0]
+            for a, b in zip(l, l[1:]):
+                m.append(m[-1] + routes.meter(a, b) / 1000)
+            aantal = max(1, round(m[-1] / lang))
+            begin = 0
+            for n in range(1, aantal + 1):
+                eind = len(l) - 1 if n == aantal else next(i for i, x in enumerate(m) if x >= m[-1] * n / aantal)
+                if eind > begin and m[eind] - m[begin] >= kort:
+                    delen.append((l[begin:eind + 1], round(m[eind] - m[begin], 1)))
+                begin = eind
+        for n, (l, km) in enumerate(delen):
+            uit.append(dict(r, id=f"{r['id']}~{n}", km=km, lijnen=[l], compleet=True, rondje=False,
+                            verhard_pct=None, veerpont=False, knooppunten=[], deel=round(r["km"])))
+    return uit
+
 def polyline(lijn):
     """Gecodeerde polyline, 5 decimalen."""
     uit, vorig = [], (0, 0)
@@ -143,7 +166,7 @@ def klein(r):
         onderweg.append([p["soort"], p["naam"], round(p["lat"], 5), round(p["lon"], 5)])
     uit = {"s": r["soort"], "n": r["naam"], "km": r["km"], "rond": r["rondje"], "verhard": r["verhard_pct"],
            "veer": r["veerpont"], "knp": r["knooppunten"][:40], "lijn": [polyline(vereenvoudig(l)) for l in plak(r["lijnen"])],
-           "onderweg": onderweg[:25], "b": r.get("bron")}
+           "onderweg": onderweg[:25], "b": r.get("bron"), "deel": r.get("deel")}
     return {k: v for k, v in uit.items() if v not in (None, False, [])}
 
 def tegels(land, plaatsen, keus, nodig):
@@ -175,6 +198,8 @@ def main(pad, land):
     bron = officieel(land)
     erbij = aanvullen(alle, bron)
     alle += erbij
+    lang = stukken(alle)
+    alle += lang
     bij = routes.koppel(alle, pois, campings, extra)
     dag = {r["id"]: r for r in alle if not r["knooppuntnetwerk"] and r["compleet"] and 2 <= r["km"] <= 60}
     plaats = {cid: (naam, p) for cid, naam, p in campings}

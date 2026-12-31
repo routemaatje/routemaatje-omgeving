@@ -31,3 +31,8 @@ assert [x["id"] for x in u] == ["ver", "andere-soort"]
 u[0]["onderweg"] = []
 assert e.klein(u[0])["b"] == "Bron X CC BY 4.0" and "b" not in e.klein(dict(u[0], bron=None))
 print("officieel ok")
+lr = {"id": 7, "soort": "fiets", "naam": "Lange weg", "km": 111.0, "compleet": True, "knooppuntnetwerk": False,
+      "lijnen": [[(52.0 + i * 0.01, 5.0) for i in range(101)]]}
+s = e.stukken([lr, dict(lr, id=8, km=30), dict(lr, id=9, soort="wandel")])
+assert len(s) == 6 and s[0]["id"] == "7~0" and s[0]["deel"] == 111 and 17 < s[0]["km"] < 20 and s[0]["lijnen"][0][-1] == s[1]["lijnen"][0][0]
+print("stukken ok")
