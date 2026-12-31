@@ -267,11 +267,122 @@ def fr(pad):
 def dag(lijst, soort):
     return {r["id"] for r in lijst if r["soort"] == soort and 2 <= r["km"] <= 60}
 
+NAAMVELDEN = ("routenname", "route_name", "nom_itine", "nom_iti", "nomiti", "itineraire", "nom_circuit", "nom_boucle",
+              "nom_rando", "sendero", "denomina", "nazwa", "nazw", "nom", "name", "libelle", "label")
+NIET_NAAM = ("commune", "com_", "_com", "insee", "dep", "epci", "munic", "provinc", "nadl", "rdlp", "proprie", "gestion", "auteur", "producteur")
+
+def naam_van(p):
+    for veld in NAAMVELDEN:
+        for k, v in p.items():
+            if veld in k and not any(n in k for n in NIET_NAAM) and isinstance(v, str) and len(v.strip()) > 2:
+                return v.strip()
+
+def soort_van(p, titel=""):
+    t = (" ".join(str(v) for k, v in p.items() if any(x in k for x in ("prati", "type", "activ", "usage", "mode", "categ", "art"))) + " " + titel).lower()
+    if any(x in t for x in ("vtt", "btt", "mountain", "mtb")):
+        return "mtb"
+    if any(x in t for x in ("pedest", "pédest", "pedestre", "pied", "wander", "sender", "piesz")):
+        return "wandel"
+    if any(x in t for x in ("vélo", "velo", "cycl", "bici", "rower", "rad")):
+        return "fiets"
+    if any(x in t for x in ("equestre", "équestre", "cheval", "konn", "ski", "raquette", "canoe", "nautique")):
+        return None
+    return "wandel"
+
+def bundel(features, voorvoegsel, bron, titel=""):
+    groep = collections.defaultdict(list)
+    for f in features:
+        p = {k.lower(): v for k, v in f["properties"].items()}
+        naam, soort = naam_van(p), soort_van(p, titel)
+        if naam and soort:
+            groep[(soort, naam)] += lijnen_uit(f.get("geometry"))
+    for n, ((soort, naam), lijnen) in enumerate(groep.items()):
+        if lijnen:
+            yield route(f"{voorvoegsel}-{n}", bron, soort, naam, lijnen, {})
+
+def omzetten(bron, laag=None):
+    if os.path.exists("om.geojson"):
+        os.remove("om.geojson")
+    subprocess.run(["ogr2ogr", "-f", "GeoJSON", "-t_srs", "EPSG:4326", "-dim", "XY", "om.geojson", bron]
+                   + ([laag] if laag else []), check=True, timeout=900)
+    return json.load(open("om.geojson", encoding="utf-8"))["features"]
+
+def wfs_lagen(url):
+    uit = subprocess.run(["ogrinfo", "-ro", "-q", "WFS:" + url], capture_output=True, text=True, timeout=600, check=True).stdout
+    return [r.split(": ", 1)[1].split(" (")[0].strip() for r in uit.splitlines() if ": " in r]
+
+def wfs(voorvoegsel, url, bron, zoek):
+    lagen = wfs_lagen(url)
+    meld_tekst(f"lagen-{voorvoegsel}", str(lagen))
+    for n, laag in enumerate(l for l in lagen if any(z in l.lower() for z in zoek)):
+        features = omzetten("WFS:" + url, laag)
+        meld_tekst(f"velden-{voorvoegsel}-{laag}", f"{len(features)} " + json.dumps([f["properties"] for f in features[:2]], ensure_ascii=False)[:900])
+        yield from bundel(features, f"{voorvoegsel}{n}", bron, laag)
+
+def es():
+    return wfs("es", "https://www.juntadeandalucia.es/medioambiente/mapwms/REDIAM_Equipamientos_Uso_Publico_Andalucia",
+               "Junta de Andalucia (REDIAM) CC BY 4.0", ("sender", "carril", "via"))
+
+def vbg():
+    return wfs("vbg", "https://vogis.cnv.at/geoserver/vogis/wander_routen/ows", "Land Vorarlberg CC BY 4.0", ("wander",))
+
+def pl():
+    return wfs("pl", "https://mapserver.bdl.lasy.gov.pl/arcgis/services/WFS_BDL_mapa_turystyczna/MapServer/WFSServer",
+               "Lasy Panstwowe / Bank Danych o Lasach", ("szlak", "sciez", "ście", "dydakt"))
+
+def frp():
+    mag = ("fr-lo", "lov2", "cc-by", "cc-zero")
+    sets = {}
+    for vraag in ("PDIPR", "itineraires de randonnee", "boucles de randonnee", "sentiers de randonnee"):
+        url = "https://www.data.gouv.fr/api/1/datasets/?page_size=100&q=" + urllib.parse.quote(vraag)
+        for _ in range(3):
+            d = json.loads(haal(url))
+            for x in d["data"]:
+                t = x["title"].lower()
+                if x.get("license") in mag and any(w in t for w in ("rando", "pdipr", "sentier", "itin", "boucle", "vtt")):
+                    sets[x["id"]] = x
+            url = d.get("next_page")
+            if not url:
+                break
+    gebruikt, mislukt = [], 0
+    for n, x in enumerate(sets.values()):
+        res = x.get("resources", [])
+        kies = [r for r in res if (r.get("format") or "").lower() == "geojson"] or \
+               [r for r in res if (r.get("format") or "").lower() in ("shp", "shp.zip", "zip", "gpkg")]
+        if not kies:
+            continue
+        try:
+            r = kies[0]
+            data = haal(r["url"])
+            if len(data) > 80_000_000:
+                raise ValueError("te groot")
+            if data.lstrip()[:1] == b"{":
+                open("fr.geojson", "wb").write(data)
+                features = omzetten("fr.geojson")
+            elif data[:2] == b"PK":
+                open("fr.zip", "wb").write(data)
+                shp = [z for z in zipfile.ZipFile("fr.zip").namelist() if z.lower().endswith((".shp", ".gpkg"))]
+                features = [f for z in shp[:3] for f in omzetten(f"/vsizip/fr.zip/{z}")]
+            else:
+                open("fr.gpkg", "wb").write(data)
+                features = omzetten("fr.gpkg")
+            wie = (x.get("organization") or {}).get("name") or "onbekend"
+            lijst = list(bundel(features, f"frp{n}", f"{wie}, open licentie ({x.get('license')})", x["title"]))
+            if lijst:
+                gebruikt.append(f"{wie}: {x['title'][:60]} [{x.get('license')}] {len(lijst)}")
+                yield from lijst
+        except Exception as e:
+            mislukt += 1
+            print(x["title"], repr(e)[:200], flush=True)
+    meld_tekst("frp-sets", f"gevonden {len(sets)}, gebruikt {len(gebruikt)}, mislukt {mislukt}")
+    meld_tekst("frp-lijst", "; ".join(gebruikt)[:3500])
+
 def main(land, pad):
     csv.field_size_limit(10**7)
     if land == "fr":
         return fr(pad)
-    officieel = list({"no": no, "fi": fi, "se": se, "dk": dk, "ie": ie, "it": it, "by": by, "at": at, "en": en}[land]())
+    officieel = list({"no": no, "fi": fi, "se": se, "dk": dk, "ie": ie, "it": it, "by": by, "at": at, "en": en,
+                      "es": es, "vbg": vbg, "pl": pl, "frp": frp}[land]())
     rel, wegen, _, campings, knopen, _ = routes.lees(pad)
     osm = [r for r in routes.bouw(rel, wegen, [], knopen) if r["compleet"] and not r["knooppuntnetwerk"]]
     for r in osm:
