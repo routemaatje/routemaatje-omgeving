@@ -347,7 +347,7 @@ def frp():
             d = json.loads(haal(url))
             for x in d["data"]:
                 t = x["title"].lower()
-                if x.get("license") in mag and any(w in t for w in ("rando", "pdipr", "sentier", "itin", "boucle", "vtt")):
+                if x.get("license") in mag and "archive" not in t and "chemins ruraux" not in t and any(w in t for w in ("rando", "pdipr", "sentier", "itin", "boucle", "vtt")):
                     sets[x["id"]] = x
             url = d.get("next_page")
             if not url:
