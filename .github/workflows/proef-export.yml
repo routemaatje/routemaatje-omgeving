@@ -18,7 +18,26 @@ jobs:
       max-parallel: 4
       matrix:
         include:
+          - { land: lu, naam: luxembourg }
+          - { land: nl, naam: netherlands }
+          - { land: be, naam: belgium }
+          - { land: de, naam: germany }
+          - { land: fr, naam: france }
+          - { land: at, naam: austria }
           - { land: ch, naam: switzerland }
+          - { land: it, naam: italy }
+          - { land: es, naam: spain }
+          - { land: pt, naam: portugal }
+          - { land: gb, naam: united_kingdom }
+          - { land: dk, naam: denmark }
+          - { land: no, naam: norway }
+          - { land: se, naam: sweden }
+          - { land: hr, naam: croatia }
+          - { land: si, naam: slovenia }
+          - { land: cz, naam: czech_republic }
+          - { land: pl, naam: poland }
+          - { land: fi, naam: finland }
+          - { land: ie, naam: ireland-and-northern-ireland }
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool gdal-bin && python3 -m pip install --quiet osmium pyproj
