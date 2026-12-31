@@ -1,0 +1,36 @@
+name: Proef Eropuit export
+on:
+  workflow_dispatch:
+  push:
+    branches: [proef-eropuit]
+    paths: [export_reisplan.py, .github/workflows/proef-export.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    name: export (${{ matrix.land }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { land: lu, naam: luxembourg }
+          - { land: nl, naam: netherlands }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool && python3 -m pip install --quiet osmium
+      - run: python3 test/test_export.py
+      - name: Landbestand ophalen
+        run: |
+          curl -fSL --retry 3 -A "Routemaatje-omgeving (info@routemaatje.nl)" -o land.osm.pbf https://download.geofabrik.de/europe/${{ matrix.naam }}-latest.osm.pbf \
+          || curl -fSL --retry 3 -A "Routemaatje-omgeving (info@routemaatje.nl)" -o land.osm.pbf https://download.openstreetmap.fr/extracts/europe/${{ matrix.naam }}-latest.osm.pbf
+      - name: Alleen het nodige overhouden
+        run: osmium tags-filter land.osm.pbf r/route=hiking,foot,bicycle,mtb,ferry w/route=ferry nwr/tourism=viewpoint,attraction,picnic_site,museum,artwork,information,camp_site,caravan_site nwr/historic=castle,ruins,monument,memorial nwr/man_made=windmill,watermill,lighthouse nwr/amenity=cafe,restaurant,drinking_water,toilets,charging_station,pub,ice_cream,bench,shelter,parking,bicycle_repair_station,bicycle_rental nwr/leisure=picnic_table,swimming_area,playground,bird_hide nwr/shop=bicycle,bakery,supermarket,farm nwr/natural=peak,spring nwr/waterway=waterfall nwr/emergency=defibrillator n/rwn_ref n/rcn_ref -o klein.osm.pbf && rm land.osm.pbf
+      - run: python3 export_reisplan.py klein.osm.pbf ${{ matrix.land }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eropuit-export-${{ matrix.land }}
+          path: uit/
