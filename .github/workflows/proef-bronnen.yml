@@ -23,9 +23,11 @@ jobs:
           - { land: ie, naam: ireland-and-northern-ireland, alt: ireland }
           - { land: it, naam: italy }
           - { land: fr, naam: france }
+          - { land: by, naam: germany/bayern }
+          - { land: at, naam: austria }
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool && python3 -m pip install --quiet osmium pyproj
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool gdal-bin && python3 -m pip install --quiet osmium pyproj
       - name: Campings en OSM-routes ophalen
         run: |
           curl -fSL --retry 3 -A "Routemaatje-omgeving (info@routemaatje.nl)" -o land.osm.pbf https://download.geofabrik.de/europe/${{ matrix.naam }}-latest.osm.pbf \

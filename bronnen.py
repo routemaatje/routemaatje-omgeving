@@ -3,7 +3,7 @@
 no: (c) Kartverket, Turrutebasen, CC BY 4.0.  fi: (c) Lipas, Jyvaskylan yliopisto, CC BY 4.0.
 se: Naturvardsverket CC0. dk: GeoFA CC BY 4.0. ie: National Trails Register CC BY 4.0.
 it: Emilia-Romagna CC BY 4.0. fr: DATAtourisme, Licence Ouverte 2.0."""
-import collections, csv, gzip, io, json, os, sys, urllib.parse, urllib.request, zipfile
+import collections, csv, gzip, io, json, os, subprocess, sys, urllib.parse, urllib.request, zipfile
 import xml.etree.ElementTree as ET
 import routes
 
@@ -99,7 +99,7 @@ def soort_uit(tekst):
         return None
     if any(w in t for w in ("mtb", "mountain")):
         return "mtb"
-    if any(w in t for w in ("cykel", "cycl", "ciclab", "greenway")):
+    if any(w in t for w in ("cykel", "cycl", "ciclab", "greenway", "radweg", "radwander", "radroute", "bayernnetz")):
         return "fiets"
     return "wandel"
 
@@ -111,11 +111,10 @@ def se():
     groep = collections.defaultdict(list)
     for f in d["features"]:
         p = {k.lower(): v for k, v in f["properties"].items()}
-        naam = p.get("namn")
-        soort = soort_uit(" ".join(str(v) for k, v in p.items() if "typ" in k) + " " + str(naam))
+        naam = p.get("lednamn")
+        soort = soort_uit(f"{p.get('ledtyp')} {p.get('ledkategori')}")
         if naam and soort:
-            gebied = p.get("statlig_led") or p.get("nvrid") or ""
-            groep[(soort, naam, gebied)] += lijnen_uit(f.get("geometry"), zet)
+            groep[(soort, naam, p.get("led_id") or "")] += lijnen_uit(f.get("geometry"), zet)
     for n, ((soort, naam, _), lijnen) in enumerate(groep.items()):
         if lijnen:
             yield route(f"se-{n}", "Naturvardsverket CC0", soort, naam, lijnen, {})
@@ -170,7 +169,10 @@ def it():
     typen = [e.text for t in cap.iter() if t.tag.endswith("}FeatureType") for e in t if e.tag.endswith("}Name")]
     meld_tekst("voorbeeld-it", str(typen))
     laag = next(t for t in typen if "percors" in t.lower())
-    d = json.loads(haal(basis + "&request=GetFeature&outputFormat=application%2Fjson&srsName=EPSG%3A4326&typeNames=" + urllib.parse.quote(laag)))
+    antwoord = haal(basis + "&request=GetFeature&outputFormat=json&srsName=EPSG%3A4326&typeNames=" + urllib.parse.quote(laag))
+    if not antwoord.lstrip().startswith(b"{"):
+        raise ValueError(antwoord[:600].decode("utf-8", "replace"))
+    d = json.loads(antwoord)
     meld_tekst("voorbeeld-it-velden", json.dumps([f["properties"] for f in d["features"][:2]], ensure_ascii=False))
     groep = collections.defaultdict(list)
     for f in d["features"]:
@@ -181,6 +183,49 @@ def it():
     for n, (naam, lijnen) in enumerate(groep.items()):
         if lijnen:
             yield route(f"it-{n}", "Regione Emilia-Romagna CC BY 4.0", "wandel", naam, lijnen, {})
+
+def groepeer(features, voorvoegsel, bron, soort_vast=None):
+    groep = collections.defaultdict(list)
+    for f in features:
+        p = {k.lower(): v for k, v in f["properties"].items()}
+        naam = next((str(v) for k, v in p.items() if ("name" in k or "bez" in k) and v), None)
+        soort = soort_vast or soort_uit(" ".join(str(v) for k, v in p.items() if "typ" in k or "kategorie" in k or "art" == k))
+        if naam and soort:
+            groep[(soort, naam)] += lijnen_uit(f.get("geometry"))
+    for n, ((soort, naam), lijnen) in enumerate(groep.items()):
+        if lijnen:
+            yield route(f"{voorvoegsel}-{n}", bron, soort, naam, lijnen, {})
+
+def by():
+    basis = "https://geodaten.bayern.de/odd/m/2/freizeitwege/"
+    for n, (deel, soort) in enumerate((("wanderwege/shape/wanderwege_shape.zip", "wandel"),
+                                       ("bayernnetzradler/shape/bayernnetzradler_shape.zip", "fiets"))):
+        open("deel.zip", "wb").write(haal(basis + deel))
+        namen = [x for x in zipfile.ZipFile("deel.zip").namelist() if x.lower().endswith(".shp")]
+        features = []
+        for i, shp in enumerate(namen):
+            uit = f"deel{n}-{i}.geojson"
+            subprocess.run(["ogr2ogr", "-f", "GeoJSON", "-t_srs", "EPSG:4326", "-dim", "XY", uit, f"/vsizip/deel.zip/{shp}"], check=True)
+            features += json.load(open(uit, encoding="utf-8"))["features"]
+        meld_tekst(f"voorbeeld-by-{soort}", str(namen) + " " + json.dumps([f["properties"] for f in features[:2]], ensure_ascii=False))
+        yield from groepeer(features, f"by{n}", "Bayerische Vermessungsverwaltung CC BY 4.0", soort)
+
+def at():
+    zoek = json.loads(haal("https://data-tiris.opendata.arcgis.com/api/search/v1/collections/dataset/items?q=radrouten&limit=10"))
+    item = next(f for f in zoek["features"] if "radrouten" in f["properties"].get("title", "").lower() and f["properties"].get("url"))
+    p = item["properties"]
+    url = p["url"] if p["url"].rstrip("/")[-1].isdigit() else p["url"].rstrip("/") + "/0"
+    meld_tekst("licentie-at", f"{p.get('title')} | {p.get('license')} | {str(p.get('licenseInfo'))[:500]} | {url}")
+    if "creativecommons" not in str(p.get("licenseInfo", "")).lower() and "cc" not in str(p.get("license", "")).lower():
+        raise ValueError("licentie niet bevestigd")
+    features = []
+    while True:
+        d = json.loads(haal(f"{url}/query?where=1%3D1&outFields=*&outSR=4326&f=geojson&resultOffset={len(features)}"))
+        if not d.get("features"):
+            break
+        features += d["features"]
+    meld_tekst("voorbeeld-at", json.dumps([f["properties"] for f in features[:2]], ensure_ascii=False)[:2500])
+    yield from groepeer(features, "at", "Land Tirol, open data")
 
 def fr(pad):
     """DATAtourisme: alleen punten (start/plaats), geen routelijnen. Licence Ouverte 2.0."""
@@ -216,7 +261,7 @@ def main(land, pad):
     csv.field_size_limit(10**7)
     if land == "fr":
         return fr(pad)
-    officieel = list({"no": no, "fi": fi, "se": se, "dk": dk, "ie": ie, "it": it}[land]())
+    officieel = list({"no": no, "fi": fi, "se": se, "dk": dk, "ie": ie, "it": it, "by": by, "at": at}[land]())
     rel, wegen, _, campings, knopen, _ = routes.lees(pad)
     osm = [r for r in routes.bouw(rel, wegen, [], knopen) if r["compleet"] and not r["knooppuntnetwerk"]]
     for r in osm:
@@ -238,4 +283,8 @@ def main(land, pad):
     open(f"uit/rapport-bron-{land}.md", "w", encoding="utf-8").write("\n".join(uit) + "\n")
 
 if __name__ == "__main__":
-    main(*sys.argv[1:])
+    try:
+        main(*sys.argv[1:])
+    except Exception as e:
+        meld_tekst(f"fout-{sys.argv[1]}", repr(e))
+        raise
