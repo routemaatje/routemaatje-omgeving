@@ -15,3 +15,12 @@ assert [e.groep("wandel", k) for k in (5, 12, 13)] == [0, 1, 2]
 dag = {i: {"soort": "wandel", "km": 4, "rondje": i % 2 == 0, "naam": "x"} for i in range(10)}
 assert [r for r, _ in e.kies(dag, {i: i for i in range(10)})] == [0, 2, 4, 6]
 print("ok")
+import gzip, json, shutil, tempfile
+d = tempfile.mkdtemp(); oud = os.getcwd(); os.chdir(d); os.makedirs("uit")
+e.tegels("xx", {"n1": ("a", (49.61, 6.13))}, {"n1": [[5, 100]]}, {5: {"s": "wandel", "km": 4}})
+i = json.load(open("uit/eropuit-xx.idx.json"))
+assert list(i) == ["198_24"]
+t = json.loads(gzip.decompress(open("uit/eropuit-xx.dat", "rb").read()))
+assert t["campings"][0]["r"] == [[5, 100]] and t["routes"]["5"]["km"] == 4
+os.chdir(oud); shutil.rmtree(d)
+print("tegels ok")

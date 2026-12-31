@@ -99,6 +99,26 @@ def klein(r):
            "onderweg": onderweg[:25]}
     return {k: v for k, v in uit.items() if v not in (None, False, [])}
 
+def tegels(land, plaatsen, keus, nodig):
+    """Een bestand met gzip-blokken per tegel van 0,25 graad, plus een index: zo leest de server alleen wat nodig is."""
+    bak = {}
+    for cid, k in keus.items():
+        lat, lon = plaatsen[cid][1]
+        t = bak.setdefault(f"{math.floor(lat * 4)}_{math.floor(lon * 4)}", {"campings": [], "routes": {}})
+        t["campings"].append({"lat": round(lat, 5), "lon": round(lon, 5), "r": k})
+        for rid, _ in k:
+            t["routes"][rid] = nodig[rid]
+    idx, plek = {}, 0
+    with open(f"uit/eropuit-{land}.dat", "wb") as f:
+        for naam, t in sorted(bak.items()):
+            blok = gzip.compress(json.dumps(t, ensure_ascii=False, separators=(",", ":")).encode(), 9)
+            f.write(blok)
+            idx[naam] = [plek, len(blok)]
+            plek += len(blok)
+    with open(f"uit/eropuit-{land}.idx.json", "w") as f:
+        json.dump(idx, f, separators=(",", ":"))
+    return len(bak), plek
+
 def maat(b):
     return f"{b / 1e6:.1f} MB" if b >= 1e6 else f"{b / 1e3:.0f} kB"
 
@@ -121,8 +141,10 @@ def main(pad, land):
             naam, p = plaats[cid]
             f.write(json.dumps({"id": cid, "naam": naam, "lat": round(p[0], 5), "lon": round(p[1], 5), "routes": k},
                                ensure_ascii=False) + "\n")
+    aantal, groot = tegels(land, plaats, keus, nodig)
     ruw = sum(len(t.encode()) for t in tekst.values())
     meld(f"maat-{land}", "\n".join([
+        f"tegelbestand: {maat(groot)} in {aantal} tegels",
         f"campings met routes: {len(keus)} van {len(campings)}", f"unieke routes: {len(nodig)}",
         f"opslag routes: {maat(ruw)} (ingepakt {maat(os.path.getsize(f'uit/eropuit-{land}-routes.ndjson.gz'))})",
         f"opslag campingkoppeling: {maat(os.path.getsize(f'uit/eropuit-{land}-campings.ndjson.gz'))} ingepakt",
