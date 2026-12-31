@@ -1,0 +1,39 @@
+name: Proef Eropuit publiceren
+# Zet de tegelbestanden van de laatste export per land als release "eropuit-data" klaar. De release "data" blijft ongemoeid.
+on:
+  workflow_dispatch:
+  push:
+    branches: [proef-eropuit]
+    paths: [.github/workflows/proef-publiceer.yml]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publiceer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Nieuwste export per land ophalen
+        run: |
+          mkdir -p alles uit
+          gh api --paginate "repos/$GH_REPO/actions/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.name | startswith("eropuit-export-")) | select(.expired | not) | [.name, .created_at, .id] | @tsv' \
+            | sort -k1,1 -k2,2r | awk '!gezien[$1]++' | while read -r naam tijd id; do
+              gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > "alles/$naam.zip"
+              unzip -o -q "alles/$naam.zip" -d uit
+            done
+          ls -l uit
+      - name: Publiceren
+        run: |
+          gh release view eropuit-data >/dev/null 2>&1 || gh release create eropuit-data --prerelease --latest=false --title "Eropuit routegegevens (proef)" \
+            --notes "Wandel-, fiets- en mountainbikeroutes bij campings. Gegevens: (c) OpenStreetMap-bijdragers, Open Database License (ODbL) 1.0: https://opendatacommons.org/licenses/odbl/"
+          shopt -s nullglob
+          bestanden=(uit/eropuit-??.dat uit/eropuit-??.idx.json)
+          [ ${#bestanden[@]} -gt 0 ] || { echo "Geen tegelbestanden"; exit 1; }
+          gh release upload eropuit-data "${bestanden[@]}" --clobber
+          echo "::notice title=gepubliceerd::$(cd uit && ls eropuit-??.dat | tr '\n' ' ')"
