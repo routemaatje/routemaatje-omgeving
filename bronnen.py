@@ -352,7 +352,7 @@ def frp():
             url = d.get("next_page")
             if not url:
                 break
-    gebruikt, mislukt = [], 0
+    gebruikt, fouten, mislukt = [], [], 0
     for n, x in enumerate(sets.values()):
         res = x.get("resources", [])
         kies = [r for r in res if (r.get("format") or "").lower() == "geojson"] or \
@@ -381,14 +381,19 @@ def frp():
                 yield from lijst
         except Exception as e:
             mislukt += 1
+            fmt = ",".join(sorted({(r.get("format") or "?").lower() for r in kies}))
+            fouten.append(f"{x['title'][:45]} [{fmt}] {str(e)[:110]}")
             print(x["title"], repr(e)[:200], flush=True)
     meld_tekst("frp-sets", f"gevonden {len(sets)}, gebruikt {len(gebruikt)}, mislukt {mislukt}")
     meld_tekst("frp-lijst", "; ".join(gebruikt)[:3500])
+    meld_tekst("frp-fouten", " ;; ".join(fouten)[:3500])
 
 def main(land, pad):
     csv.field_size_limit(10**7)
     if land == "fr":
         return fr(pad)
+    if land == "frt":
+        return meld_tekst("frt-totaal", str(len(list(frp()))))
     officieel = list({"no": no, "fi": fi, "se": se, "dk": dk, "ie": ie, "it": it, "by": by, "at": at, "en": en,
                       "es": es, "vbg": vbg, "pl": pl, "frp": frp}[land]())
     rel, wegen, _, campings, knopen, _ = routes.lees(pad)
