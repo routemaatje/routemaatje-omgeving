@@ -169,9 +169,10 @@ def it():
     typen = [e.text for t in cap.iter() if t.tag.endswith("}FeatureType") for e in t if e.tag.endswith("}Name")]
     meld_tekst("voorbeeld-it", str(typen))
     laag = next(t for t in typen if "percors" in t.lower())
-    open("it.gml", "wb").write(haal(basis + "&request=GetFeature&typeNames=" + urllib.parse.quote(laag)))
+    open("it.gml", "wb").write(haal(basis.replace("version=2.0.0", "version=1.0.0") + "&request=GetFeature&typeName=" + urllib.parse.quote(laag)))
     subprocess.run(["ogr2ogr", "-f", "GeoJSON", "-t_srs", "EPSG:4326", "-dim", "XY", "it.geojson", "it.gml"], check=True)
     d = json.load(open("it.geojson", encoding="utf-8"))
+    meld_tekst("punt-it", json.dumps(d["features"][0]["geometry"])[:300])
     meld_tekst("voorbeeld-it-velden", json.dumps([f["properties"] for f in d["features"][:2]], ensure_ascii=False))
     groep = collections.defaultdict(list)
     for f in d["features"]:
@@ -226,6 +227,16 @@ def at():
     meld_tekst("voorbeeld-at", json.dumps([f["properties"] for f in features[:2]], ensure_ascii=False)[:2500])
     yield from groepeer(features, "at", "Land Tirol, open data")
 
+def en():
+    zipbestand = haal("https://environment.data.gov.uk/api/file/download?fileDataSetId=cd414ddc-08cc-4ff8-9454-39d5253471e5&fileName=National_Trails.geojson.zip")
+    z = zipfile.ZipFile(io.BytesIO(zipbestand))
+    naam_bestand = next(x for x in z.namelist() if x.lower().endswith("json"))
+    open("en.geojson", "wb").write(z.read(naam_bestand))
+    subprocess.run(["ogr2ogr", "-f", "GeoJSON", "-t_srs", "EPSG:4326", "-dim", "XY", "en4326.geojson", "en.geojson"], check=True)
+    features = json.load(open("en4326.geojson", encoding="utf-8"))["features"]
+    meld_tekst("voorbeeld-en", json.dumps([f["properties"] for f in features[:3]])[:1500])
+    yield from groepeer(features, "en", "Natural England, Open Government Licence", "wandel")
+
 def fr(pad):
     """DATAtourisme: alleen punten (start/plaats), geen routelijnen. Licence Ouverte 2.0."""
     _, _, _, campings, _, _ = routes.lees(pad)
@@ -260,7 +271,7 @@ def main(land, pad):
     csv.field_size_limit(10**7)
     if land == "fr":
         return fr(pad)
-    officieel = list({"no": no, "fi": fi, "se": se, "dk": dk, "ie": ie, "it": it, "by": by, "at": at}[land]())
+    officieel = list({"no": no, "fi": fi, "se": se, "dk": dk, "ie": ie, "it": it, "by": by, "at": at, "en": en}[land]())
     rel, wegen, _, campings, knopen, _ = routes.lees(pad)
     osm = [r for r in routes.bouw(rel, wegen, [], knopen) if r["compleet"] and not r["knooppuntnetwerk"]]
     for r in osm:
