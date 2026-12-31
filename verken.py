@@ -1,49 +1,42 @@
 #!/usr/bin/env python3
-"""Verkent open routebronnen (NO, FI, FR): licentie, downloadadres en vorm van de gegevens."""
+"""Verkent meer open routebronnen: kopregels en licenties."""
 import json, urllib.parse, urllib.request
 
-def haal(url):
-    v = urllib.request.Request(url, headers={"User-Agent": "Routemaatje-omgeving (info@routemaatje.nl)", "Accept": "application/json"})
-    return json.loads(urllib.request.urlopen(v, timeout=120).read())
+UA = {"User-Agent": "Routemaatje-omgeving (info@routemaatje.nl)"}
+
+def open_(url):
+    return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=90)
 
 def meld(titel, tekst):
-    tekst = tekst[:20000].replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+    tekst = tekst[:8000].replace("%", "%25").replace("\r", "").replace("\n", "%0A")
     print(f"::notice title={titel}::{tekst}", flush=True)
 
-def kort(o, n=60):
-    if isinstance(o, dict):
-        return {k: kort(v, n) for k, v in o.items()}
-    if isinstance(o, list):
-        return [kort(v, n) for v in o[:3]] + ([f"... {len(o)} totaal"] if len(o) > 3 else [])
-    return o[:n] if isinstance(o, str) else o
-
-def fi():
-    cats = haal("https://api.lipas.fi/v2/sports-site-categories")
-    lijst = cats if isinstance(cats, list) else cats.get("items", [])
-    meld("fi-typen", "\n".join(f"{c.get('type-code')} {c.get('geometry-type')} {(c.get('name') or {}).get('en')}"
-                               for c in lijst if str(c.get("type-code", "")).startswith("4")))
-    d = haal("https://api.lipas.fi/v2/sports-sites?type-codes=4405&page-size=2&page=1")
-    meld("fi-voorbeeld", json.dumps(kort(d), ensure_ascii=False))
-
-def no():
-    s = haal("https://kartkatalog.geonorge.no/api/search?limit=8&text=" + urllib.parse.quote("Tur- og friluftsruter"))
-    res = s.get("Results", [])
-    meld("no-zoek", "\n".join(f"{r.get('Uuid')} | {r.get('Type')} | {r.get('Title')} | {r.get('DistributionProtocol')} | {r.get('DistributionUrl')}" for r in res))
-    uid = next(r["Uuid"] for r in res if r.get("Type") == "dataset")
-    m = haal("https://kartkatalog.geonorge.no/api/getdata/" + uid)
-    meld("no-licentie", json.dumps({k: m.get(k) for k in ("Title", "Constraints", "DistributionDetails", "DistributionUrl")}, ensure_ascii=False))
-    meld("no-download", json.dumps(kort(haal("https://nedlasting.geonorge.no/api/capabilities/" + uid), 200), ensure_ascii=False))
+def ckan(basis, q):
+    d = json.load(open_(f"{basis}/api/3/action/package_search?rows=6&q=" + urllib.parse.quote(q)))["result"]
+    uit = [f"{d['count']} treffers"]
+    for p in d["results"]:
+        titel = p.get("title")
+        uit.append(f"## {titel} | {p.get('license_id')} | {p.get('name')}")
+        uit += [f"- {r.get('format')} | {r.get('url') or r.get('download_url')}"[:200] for r in p.get("resources", [])[:4]]
+    return "\n".join(uit)
 
 def fr():
-    s = haal("https://www.data.gouv.fr/api/1/datasets/?page_size=5&q=datatourisme")
-    uit = []
-    for d in s["data"]:
-        uit.append(f"## {d['title']} | {d.get('license')} | {d['slug']}")
-        uit += [f"- {r.get('title')} | {r.get('format')} | {r.get('filesize')} | {r.get('url')}" for r in d.get("resources", [])[:8]]
-    meld("fr-bestanden", "\n".join(uit))
+    s = json.load(open_("https://www.data.gouv.fr/api/1/datasets/datatourisme-la-plateforme-nationale-des-donnees-touristiques/"))
+    url = next(r["url"] for r in s["resources"] if r["title"] == "datatourisme-tour.csv")
+    f = open_(url)
+    return "\n".join(f.readline().decode("utf-8", "replace")[:900] for _ in range(4))
 
-for f in (fi, no, fr):
+for titel, f in (("fr-kop", fr),
+                 ("ch", lambda: ckan("https://ckan.opendata.swiss", "swisstlm3d wanderwege")),
+                 ("ie", lambda: ckan("https://data.gov.ie", "trails")),
+                 ("gb", lambda: ckan("https://ckan.publishing.service.gov.uk", "national trails")),
+                 ("at", lambda: ckan("https://www.data.gv.at/katalog", "wanderwege radwege")),
+                 ("it", lambda: ckan("https://dati.gov.it/opendata", "sentieri escursionistici")),
+                 ("es", lambda: ckan("https://datos.gob.es/apidata", "senderos")),
+                 ("de-by", lambda: ckan("https://open.bydata.de", "freizeitwege")),
+                 ("se", lambda: open_("https://geodata.naturvardsverket.se/nedladdning/").read().decode("utf-8", "replace")[:3000]),
+                 ("dk", lambda: open_("https://geofa.geodanmark.dk/api/v2/sql/fkg?q=" + urllib.parse.quote("select * from fkg.t_5802_fac_li limit 1") + "&srs=4326").read().decode()[:3000])):
     try:
-        f()
+        meld(titel, f())
     except Exception as e:
-        meld(f"fout-{f.__name__}", repr(e))
+        meld(f"fout-{titel}", repr(e))

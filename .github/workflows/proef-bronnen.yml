@@ -1,0 +1,35 @@
+name: Proef Eropuit officiele bronnen
+on:
+  workflow_dispatch:
+  push:
+    branches: [proef-eropuit]
+    paths: [bronnen.py, .github/workflows/proef-bronnen.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  bron:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { land: no, naam: norway }
+          - { land: fi, naam: finland }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool && python3 -m pip install --quiet osmium pyproj
+      - name: Campings en OSM-routes ophalen
+        run: |
+          curl -fSL --retry 3 -A "Routemaatje-omgeving (info@routemaatje.nl)" -o land.osm.pbf https://download.geofabrik.de/europe/${{ matrix.naam }}-latest.osm.pbf \
+          || curl -fSL --retry 3 -A "Routemaatje-omgeving (info@routemaatje.nl)" -o land.osm.pbf https://download.openstreetmap.fr/extracts/europe/${{ matrix.naam }}-latest.osm.pbf
+          osmium tags-filter land.osm.pbf r/route=hiking,foot,bicycle,mtb nwr/tourism=camp_site,caravan_site -o klein.osm.pbf && rm land.osm.pbf
+      - run: python3 bronnen.py ${{ matrix.land }} klein.osm.pbf
+      - if: always()
+        run: python3 meld.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eropuit-bron-${{ matrix.land }}
+          path: uit/
