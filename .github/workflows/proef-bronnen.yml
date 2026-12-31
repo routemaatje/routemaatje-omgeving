@@ -16,9 +16,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { land: frp, naam: france }
-          - { land: es, naam: spain }
-          - { land: vbg, naam: austria }
           - { land: pl, naam: poland }
     steps:
       - uses: actions/checkout@v4

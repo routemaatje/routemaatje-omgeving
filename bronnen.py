@@ -268,7 +268,7 @@ def dag(lijst, soort):
     return {r["id"] for r in lijst if r["soort"] == soort and 2 <= r["km"] <= 60}
 
 NAAMVELDEN = ("routenname", "route_name", "nom_itine", "nom_iti", "nomiti", "itineraire", "nom_circuit", "nom_boucle",
-              "nom_rando", "sendero", "denomina", "nazwa", "nazw", "nom", "name", "libelle", "label")
+              "nom_rando", "sendero", "denomina", "nazwa", "nazw", "nzw", "nom", "name", "libelle", "label")
 NIET_NAAM = ("commune", "com_", "_com", "insee", "dep", "epci", "munic", "provinc", "nadl", "rdlp", "proprie", "gestion", "auteur", "producteur")
 
 def naam_van(p):
@@ -279,6 +279,11 @@ def naam_van(p):
 
 def soort_van(p, titel=""):
     t = (" ".join(str(v) for k, v in p.items() if any(x in k for x in ("prati", "type", "activ", "usage", "mode", "categ", "art"))) + " " + titel).lower()
+    code = str(p.get("tur_line_cd") or "").upper()
+    if code:
+        if "DYDAK" in code or "PIESZ" in code:
+            return "wandel"
+        return "fiets" if "ROWER" in code else None
     if any(x in t for x in ("vtt", "btt", "mountain", "mtb")):
         return "mtb"
     if any(x in t for x in ("pedest", "pédest", "pedestre", "pied", "wander", "sender", "piesz")):
@@ -290,6 +295,9 @@ def soort_van(p, titel=""):
     return "wandel"
 
 def bundel(features, voorvoegsel, bron, titel=""):
+    codes = collections.Counter(str(f["properties"].get("tur_line_cd")) for f in features if f["properties"].get("tur_line_cd"))
+    if codes:
+        meld_tekst(f"codes-{voorvoegsel}", str(codes.most_common()))
     groep = collections.defaultdict(list)
     for f in features:
         p = {k.lower(): v for k, v in f["properties"].items()}
