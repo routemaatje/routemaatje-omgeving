@@ -87,6 +87,53 @@ def kies(dag, afstanden):
                 (not r["rondje"], not r["naam"], d, str(rid), rid))
     return [[x[-1], x[2]] for k in sorted(bak) for x in sorted(bak[k])[:PER_GROEP]]
 
+# officiele bronnen per land (zie bronnen.py); licenties staan in de bronvermelding van elke route
+OFFICIEEL = {"no": ("no",), "fi": ("fi",), "se": ("se",), "dk": ("dk",), "ie": ("ie",), "de": ("by",), "fr": ("frp",)}
+
+def officieel(land):
+    """Routes uit officiele bronnen. Een bron die niet lukt houdt de export niet tegen."""
+    if land not in OFFICIEEL:
+        return []
+    import bronnen
+    uit = []
+    for naam in OFFICIEEL[land]:
+        try:
+            uit += list(getattr(bronnen, naam)())
+        except Exception as e:
+            meld(f"bron-mislukt-{land}", f"{naam}: {e!r}"[:500])
+    return uit
+
+def aanvullen(osm, extra, grens=50, deel=0.7):
+    """Officiele routes die OpenStreetMap nog niet heeft, in dezelfde vorm als de OSM-routes."""
+    punten = {id(r): [q for l in r["lijnen"] for q in routes.verdicht(l, 40)] for r in extra}
+    nodig = {(r["soort"], x + i, y + j) for r in extra for x, y in map(routes.fijn, punten[id(r)])
+             for i in (-1, 0, 1) for j in (-1, 0, 1)}
+    raster = {}
+    for r in osm:
+        for l in r["lijnen"]:
+            for q in routes.verdicht(l, 40):
+                k = (r["soort"], *routes.fijn(q))
+                if k in nodig:
+                    raster.setdefault(k, []).append(q)
+    def bekend(soort, q):
+        x, y = routes.fijn(q)
+        return any(routes.meter(q, p) <= grens for i in (-1, 0, 1) for j in (-1, 0, 1)
+                   for p in raster.get((soort, x + i, y + j), ()))
+    uit = []
+    for r in extra:
+        p = punten[id(r)][::3]
+        if not p or sum(bekend(r["soort"], q) for q in p) >= deel * len(p):
+            continue
+        einden = {}
+        for l in r["lijnen"]:
+            for q in (l[0], l[-1]):
+                einden[tuple(q)] = einden.get(tuple(q), 0) + 1
+        uit.append({"id": r["id"], "soort": r["soort"], "naam": r["naam"], "km": r["km"], "bron": r["bron"],
+                    "lijnen": r["lijnen"], "compleet": True, "knooppuntnetwerk": False,
+                    "rondje": all(n % 2 == 0 for n in einden.values()), "verhard_pct": None,
+                    "veerpont": False, "knooppunten": []})
+    return uit
+
 def klein(r):
     gezien, onderweg = set(), []
     for p in sorted(r["onderweg"], key=lambda p: (ONDERWEG.index(p["soort"]) if p["soort"] in ONDERWEG else 99, not p["naam"])):
@@ -96,7 +143,7 @@ def klein(r):
         onderweg.append([p["soort"], p["naam"], round(p["lat"], 5), round(p["lon"], 5)])
     uit = {"s": r["soort"], "n": r["naam"], "km": r["km"], "rond": r["rondje"], "verhard": r["verhard_pct"],
            "veer": r["veerpont"], "knp": r["knooppunten"][:40], "lijn": [polyline(vereenvoudig(l)) for l in plak(r["lijnen"])],
-           "onderweg": onderweg[:25]}
+           "onderweg": onderweg[:25], "b": r.get("bron")}
     return {k: v for k, v in uit.items() if v not in (None, False, [])}
 
 def tegels(land, plaatsen, keus, nodig):
@@ -125,6 +172,9 @@ def maat(b):
 def main(pad, land):
     rel, wegen, pois, campings, knopen, extra = routes.lees(pad)
     alle = list(routes.bouw(rel, wegen, pois, knopen))
+    bron = officieel(land)
+    erbij = aanvullen(alle, bron)
+    alle += erbij
     bij = routes.koppel(alle, pois, campings, extra)
     dag = {r["id"]: r for r in alle if not r["knooppuntnetwerk"] and r["compleet"] and 2 <= r["km"] <= 60}
     plaats = {cid: (naam, p) for cid, naam, p in campings}
@@ -135,7 +185,7 @@ def main(pad, land):
     os.makedirs("uit", exist_ok=True)
     with gzip.open(f"uit/eropuit-{land}-routes.ndjson.gz", "wt", encoding="utf-8") as f:
         for rid, t in tekst.items():
-            f.write(f'{{"id":{rid},{t[1:]}\n')
+            f.write(f'{{"id":{json.dumps(rid)},{t[1:]}\n')
     with gzip.open(f"uit/eropuit-{land}-campings.ndjson.gz", "wt", encoding="utf-8") as f:
         for cid, k in keus.items():
             naam, p = plaats[cid]
@@ -146,6 +196,7 @@ def main(pad, land):
     meld(f"maat-{land}", "\n".join([
         f"tegelbestand: {maat(groot)} in {aantal} tegels",
         f"campings met routes: {len(keus)} van {len(campings)}", f"unieke routes: {len(nodig)}",
+        f"officiele routes: {len(bron)} gelezen, {len(erbij)} nieuw naast OSM, {sum(1 for r in nodig.values() if 'b' in r)} in gebruik",
         f"opslag routes: {maat(ruw)} (ingepakt {maat(os.path.getsize(f'uit/eropuit-{land}-routes.ndjson.gz'))})",
         f"opslag campingkoppeling: {maat(os.path.getsize(f'uit/eropuit-{land}-campings.ndjson.gz'))} ingepakt",
         (f"download per camping: midden {maat(pakket[len(pakket) // 2])}, 9 van 10 onder {maat(pakket[len(pakket) * 9 // 10])}, "

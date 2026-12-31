@@ -24,3 +24,10 @@ t = json.loads(gzip.decompress(open("uit/eropuit-xx.dat", "rb").read()))
 assert t["campings"][0]["r"] == [[5, 100]] and t["routes"]["5"]["km"] == 4
 os.chdir(oud); shutil.rmtree(d)
 print("tegels ok")
+o = [{"soort": "wandel", "lijnen": [[(52.0, 5.0), (52.0, 5.03)]]}]
+r = lambda i, s, lat: {"id": i, "soort": s, "naam": i, "km": 2.1, "bron": "Bron X CC BY 4.0", "lijnen": [[(lat, 5.0), (lat, 5.03)]]}
+u = e.aanvullen(o, [r("zelfde", "wandel", 52.0001), r("ver", "wandel", 52.01), r("andere-soort", "fiets", 52.0)])
+assert [x["id"] for x in u] == ["ver", "andere-soort"]
+u[0]["onderweg"] = []
+assert e.klein(u[0])["b"] == "Bron X CC BY 4.0" and "b" not in e.klein(dict(u[0], bron=None))
+print("officieel ok")
