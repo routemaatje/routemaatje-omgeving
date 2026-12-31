@@ -343,6 +343,18 @@ def pl():
     return wfs("pl", "https://mapserver.bdl.lasy.gov.pl/arcgis/services/WFS_BDL_mapa_turystyczna/MapServer/WFSServer",
                "Lasy Panstwowe / Bank Danych o Lasach", ("szlak", "sciez", "ście", "dydakt"))
 
+def ch():
+    """Wanderland en Veloland (ASTRA / SchweizMobil), opendata.swiss: vrij gebruik met bronvermelding."""
+    for n, (map_, soort) in enumerate((("wanderland", "wandel"), ("veloland", "fiets"))):
+        open("ch.gpkg", "wb").write(haal(f"https://data.geo.admin.ch/ch.astra.{map_}/{map_}/{map_}_2056.gpkg"))
+        uit = subprocess.run(["ogrinfo", "-ro", "-q", "ch.gpkg"], capture_output=True, text=True, check=True).stdout
+        lagen = [r.split(": ", 1)[1].split(" (")[0].strip() for r in uit.splitlines() if ": " in r]
+        meld_tekst(f"lagen-ch-{map_}", uit)
+        for i, laag in enumerate(lagen):
+            features = omzetten("ch.gpkg", laag)
+            meld_tekst(f"velden-ch-{map_}-{i}", f"{laag} {len(features)} " + json.dumps([f["properties"] for f in features[:2]], ensure_ascii=False)[:900])
+            yield from groepeer(features, f"ch{n}{i}", "ASTRA / SchweizMobil, opendata.swiss", soort)
+
 def lees_frans(url):
     url = urllib.parse.quote(url, safe=":/?&=%#+,;@!$'()*[]~")  # adressen met accenten
     for poging in range(3):
@@ -418,7 +430,7 @@ def main(land, pad):
     if land == "frt":
         return meld_tekst("frt-totaal", str(len(list(frp()))))
     officieel = list({"no": no, "fi": fi, "se": se, "dk": dk, "ie": ie, "it": it, "by": by, "at": at, "en": en,
-                      "es": es, "vbg": vbg, "pl": pl, "frp": frp}[land]())
+                      "es": es, "vbg": vbg, "pl": pl, "frp": frp, "ch": ch}[land]())
     rel, wegen, _, campings, knopen, _ = routes.lees(pad)
     osm = [r for r in routes.bouw(rel, wegen, [], knopen) if r["compleet"] and not r["knooppuntnetwerk"]]
     for r in osm:

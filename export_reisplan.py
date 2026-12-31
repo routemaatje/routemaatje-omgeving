@@ -4,6 +4,7 @@ Gebruik: export_reisplan.py LAND.osm.pbf LAND
 Gegevens: (c) OpenStreetMap-bijdragers, ODbL."""
 import gzip, json, math, os, sys
 import routes
+import lussen
 from meld import meld  # zet de meting als melding bij de run
 
 # grenzen uit het bouwplan: tot en met de eerste is "kort", tot en met de tweede "halve dag"
@@ -111,7 +112,7 @@ def kies(dag, afstanden):
     return [[x[-1], x[2]] for k in sorted(bak) for x in sorted(bak[k])[:PER_GROEP]]
 
 # officiele bronnen per land (zie bronnen.py); licenties staan in de bronvermelding van elke route
-OFFICIEEL = {"no": ("no",), "fi": ("fi",), "se": ("se",), "dk": ("dk",), "ie": ("ie",), "de": ("by",), "fr": ("frp",)}
+OFFICIEEL = {"no": ("no",), "fi": ("fi",), "se": ("se",), "dk": ("dk",), "ie": ("ie",), "de": ("by",), "fr": ("frp",), "ch": ("ch",), "it": ("it",), "gb": ("en",)}
 
 def officieel(land):
     """Routes uit officiele bronnen. Een bron die niet lukt houdt de export niet tegen."""
@@ -198,6 +199,8 @@ def main(pad, land):
     bron = officieel(land)
     erbij = aanvullen(alle, bron)
     alle += erbij
+    rondjes = list(lussen.lussen(rel, wegen, campings, knopen))
+    alle += rondjes
     lang = stukken(alle)
     alle += lang
     bij = routes.koppel(alle, pois, campings, extra)
@@ -221,6 +224,7 @@ def main(pad, land):
     meld(f"maat-{land}", "\n".join([
         f"tegelbestand: {maat(groot)} in {aantal} tegels",
         f"campings met routes: {len(keus)} van {len(campings)}", f"unieke routes: {len(nodig)}",
+        f"rondjes over knooppunten: {len(rondjes)} gemaakt, {sum(1 for i in nodig if str(i).startswith('k'))} in gebruik",
         f"officiele routes: {len(bron)} gelezen, {len(erbij)} nieuw naast OSM, {sum(1 for r in nodig.values() if 'b' in r)} in gebruik",
         f"opslag routes: {maat(ruw)} (ingepakt {maat(os.path.getsize(f'uit/eropuit-{land}-routes.ndjson.gz'))})",
         f"opslag campingkoppeling: {maat(os.path.getsize(f'uit/eropuit-{land}-campings.ndjson.gz'))} ingepakt",

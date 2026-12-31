@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [proef-eropuit]
-    paths: [export_reisplan.py, bronnen.py, .github/workflows/proef-export.yml]
+    paths: [export_reisplan.py, bronnen.py, lussen.py, .github/workflows/proef-export.yml]
 
 permissions:
   contents: read

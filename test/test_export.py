@@ -36,3 +36,19 @@ lr = {"id": 7, "soort": "fiets", "naam": "Lange weg", "km": 111.0, "compleet": T
 s = e.stukken([lr, dict(lr, id=8, km=30), dict(lr, id=9, soort="wandel")])
 assert len(s) == 6 and s[0]["id"] == "7~0" and s[0]["deel"] == 111 and 17 < s[0]["km"] < 20 and s[0]["lijnen"][0][-1] == s[1]["lijnen"][0][0]
 print("stukken ok")
+import lussen as L
+W, knp = {}, {}
+nid = lambda x, y: x * 100 + y
+pt = lambda x, y: (52 + x * 0.009, 5 + y * 0.0146)  # raster van 1 km
+for x in range(8):
+    for y in range(8):
+        knp[("wandel", nid(x, y))] = str(nid(x, y))
+        for dx, dy in ((1, 0), (0, 1)):
+            if x + dx < 8 and y + dy < 8:
+                W[len(W)] = ([(nid(x, y), pt(x, y)), (nid(x + dx, y + dy), pt(x + dx, y + dy))], "asphalt", False)
+R = {1: ({"route": "hiking", "network:type": "node_network"}, list(W))}
+u = list(L.lussen(R, W, [("n1", "c", pt(3, 3))], knp))
+assert [x["id"] for x in u] == ["kw303-5", "kw303-10"], u
+for x, km in zip(u, (5, 10)):
+    assert 0.75 * km <= x["km"] <= 1.3 * km and x["lijnen"][0][0] == x["lijnen"][0][-1] and x["knooppunten"][0] == "303" and x["verhard_pct"] == 100
+print("lussen ok", [(x["km"], len(x["knooppunten"])) for x in u])
