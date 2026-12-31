@@ -350,10 +350,11 @@ def ch():
         uit = subprocess.run(["ogrinfo", "-ro", "-q", "ch.gpkg"], capture_output=True, text=True, check=True).stdout
         lagen = [r.split(": ", 1)[1].split(" (")[0].strip() for r in uit.splitlines() if ": " in r]
         meld_tekst(f"lagen-ch-{map_}", uit)
-        for i, laag in enumerate(lagen):
-            features = omzetten("ch.gpkg", laag)
-            meld_tekst(f"velden-ch-{map_}-{i}", f"{laag} {len(features)} " + json.dumps([f["properties"] for f in features[:2]], ensure_ascii=False)[:900])
-            yield from groepeer(features, f"ch{n}{i}", "ASTRA / SchweizMobil, opendata.swiss", soort)
+        if "Route" not in lagen:
+            raise ValueError(f"geen laag Route in {map_}: {lagen}")
+        # alleen hele routes: losse wegvakken en etappes zouden dubbelen; heen en terug is dezelfde lijn
+        features = [f for f in omzetten("ch.gpkg", "Route") if f["properties"].get("Abwicklung") != "Rückweg"]
+        yield from groepeer(features, f"ch{n}", "ASTRA / SchweizMobil, opendata.swiss", soort)
 
 def lees_frans(url):
     url = urllib.parse.quote(url, safe=":/?&=%#+,;@!$'()*[]~")  # adressen met accenten
