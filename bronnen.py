@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Officiele routebronnen naast OpenStreetMap. Gebruik: bronnen.py no|fi CAMPINGS.osm.pbf
-no: (c) Kartverket, Turrutebasen, CC BY 4.0.  fi: (c) Lipas, Jyvaskylan yliopisto, CC BY 4.0."""
-import collections, gzip, io, json, os, sys, urllib.request, zipfile
+"""Officiele routebronnen naast OpenStreetMap. Gebruik: bronnen.py LAND CAMPINGS.osm.pbf
+no: (c) Kartverket, Turrutebasen, CC BY 4.0.  fi: (c) Lipas, Jyvaskylan yliopisto, CC BY 4.0.
+se: Naturvardsverket CC0. dk: GeoFA CC BY 4.0. ie: National Trails Register CC BY 4.0.
+it: Emilia-Romagna CC BY 4.0. fr: DATAtourisme, Licence Ouverte 2.0."""
+import collections, csv, gzip, io, json, os, sys, urllib.parse, urllib.request, zipfile
 import xml.etree.ElementTree as ET
 import routes
 
@@ -73,11 +75,148 @@ def no():
         yield route(f"no-{n}", "Kartverket CC BY 4.0", "wandel" if laag == "Fotrute" else "fiets", naam,
                     lijnen, {"nummer": nummer} if nummer else {})
 
+def meld_tekst(titel, tekst):
+    print(f"::notice title={titel}::" + tekst[:3000].replace("%", "%25").replace("\n", "%0A"), flush=True)
+
+def lijnen_uit(geom, zet=None):
+    if not geom:
+        return []
+    c = geom.get("coordinates") or []
+    delen = [c] if geom.get("type") == "LineString" else c if geom.get("type") == "MultiLineString" else []
+    uit = []
+    for d in delen:
+        if len(d) < 2:
+            continue
+        x, y = [p[0] for p in d], [p[1] for p in d]
+        if zet and abs(x[0]) > 180:
+            x, y = zet.transform(x, y)
+        uit.append(list(zip(y, x)))
+    return uit
+
+def soort_uit(tekst):
+    t = tekst.lower()
+    if any(w in t for w in ("skid", "skoter", "kanot", "båt", "rodd", "snork", "ridled", "paddl", "canoe", "water", "horse", "ride")):
+        return None
+    if any(w in t for w in ("mtb", "mountain")):
+        return "mtb"
+    if any(w in t for w in ("cykel", "cycl", "ciclab", "greenway")):
+        return "fiets"
+    return "wandel"
+
+def se():
+    from pyproj import Transformer
+    d = json.loads(haal("https://geodata.naturvardsverket.se/nedladdning/friluftsliv/Leder.geojson"))
+    zet = Transformer.from_crs(3006, 4326, always_xy=True)
+    meld_tekst("voorbeeld-se", json.dumps([f["properties"] for f in d["features"][:3]], ensure_ascii=False))
+    groep = collections.defaultdict(list)
+    for f in d["features"]:
+        p = {k.lower(): v for k, v in f["properties"].items()}
+        naam = p.get("namn")
+        soort = soort_uit(" ".join(str(v) for k, v in p.items() if "typ" in k) + " " + str(naam))
+        if naam and soort:
+            gebied = p.get("statlig_led") or p.get("nvrid") or ""
+            groep[(soort, naam, gebied)] += lijnen_uit(f.get("geometry"), zet)
+    for n, ((soort, naam, _), lijnen) in enumerate(groep.items()):
+        if lijnen:
+            yield route(f"se-{n}", "Naturvardsverket CC0", soort, naam, lijnen, {})
+
+def dk():
+    q = "select navn,navndels,rute_ty,rute_uty,status,offentlig,belaegn,handikap,link,geometri from fkg.t_5802_fac_li"
+    d = json.loads(haal("https://geofa.geodanmark.dk/api/v2/sql/fkg?srs=4326&q=" + urllib.parse.quote(q)))
+    fs = d.get("features", [])
+    teller = collections.Counter((f["properties"].get("rute_ty"), f["properties"].get("status")) for f in fs)
+    meld_tekst("voorbeeld-dk", f"{len(fs)} lijnen; " + str(teller.most_common(20)))
+    groep, extra = collections.defaultdict(list), {}
+    for f in fs:
+        p = f["properties"]
+        t = f"{p.get('rute_ty')} {p.get('rute_uty')}".lower()
+        soort = "mtb" if "mtb" in t or "mountain" in t else "fiets" if "cykel" in t else "wandel" if "vandre" in t else None
+        status = str(p.get("status")).lower()
+        if not soort or not p.get("navn") or any(w in status for w in ("nedlagt", "plan", "ansøg", "kladde")):
+            continue
+        groep[(soort, p["navn"])] += lijnen_uit(f.get("geometry"))
+        extra[(soort, p["navn"])] = {k: p[k] for k in ("handikap", "belaegn", "link") if p.get(k)}
+    for n, (sleutel, lijnen) in enumerate(groep.items()):
+        if lijnen:
+            yield route(f"dk-{n}", "GeoFA CC BY 4.0", sleutel[0], sleutel[1], lijnen, extra[sleutel])
+
+def ie():
+    basis = "https://services-eu1.arcgis.com/z1y55jruXrgzzpdi/arcgis/rest/services/NTR_ITM_AIP_View/FeatureServer"
+    lagen = json.loads(haal(basis + "?f=json"))["layers"]
+    n = 0
+    for laag in lagen:
+        begin = 0
+        while True:
+            d = json.loads(haal(f"{basis}/{laag['id']}/query?where=1%3D1&outFields=*&outSR=4326&f=geojson"
+                                f"&resultRecordCount=500&resultOffset={begin}"))
+            fs = d.get("features", [])
+            if not fs:
+                break
+            if not begin:
+                meld_tekst(f"voorbeeld-ie-{laag['id']}", laag["name"] + " " + json.dumps(fs[0]["properties"]))
+            begin += len(fs)
+            for f in fs:
+                p = f["properties"]
+                tekst = " ".join(str(v) for k, v in p.items() if any(w in k.lower() for w in ("activ", "type", "format")))
+                naam = next((v for k, v in p.items() if "name" in k.lower() and isinstance(v, str)), None)
+                soort, lijnen = soort_uit(tekst), lijnen_uit(f.get("geometry"))
+                if soort and lijnen:
+                    n += 1
+                    yield route(f"ie-{n}", "National Trails Register CC BY 4.0", soort, naam, lijnen, {})
+
+def it():
+    basis = "https://servizigis.regione.emilia-romagna.it/wfs/rete_escursionistica?service=WFS&version=2.0.0"
+    cap = ET.fromstring(haal(basis + "&request=GetCapabilities"))
+    typen = [e.text for t in cap.iter() if t.tag.endswith("}FeatureType") for e in t if e.tag.endswith("}Name")]
+    meld_tekst("voorbeeld-it", str(typen))
+    laag = next(t for t in typen if "percors" in t.lower())
+    d = json.loads(haal(basis + "&request=GetFeature&outputFormat=application%2Fjson&srsName=EPSG%3A4326&typeNames=" + urllib.parse.quote(laag)))
+    meld_tekst("voorbeeld-it-velden", json.dumps([f["properties"] for f in d["features"][:2]], ensure_ascii=False))
+    groep = collections.defaultdict(list)
+    for f in d["features"]:
+        p = {k.lower(): v for k, v in f["properties"].items()}
+        naam = next((str(v) for k, v in p.items() if ("nome" in k or "numero" in k or "sigla" in k) and v), None)
+        if naam:
+            groep[naam] += lijnen_uit(f.get("geometry"))
+    for n, (naam, lijnen) in enumerate(groep.items()):
+        if lijnen:
+            yield route(f"it-{n}", "Regione Emilia-Romagna CC BY 4.0", "wandel", naam, lijnen, {})
+
+def fr(pad):
+    """DATAtourisme: alleen punten (start/plaats), geen routelijnen. Licence Ouverte 2.0."""
+    _, _, _, campings, _, _ = routes.lees(pad)
+    s = json.loads(haal("https://www.data.gouv.fr/api/1/datasets/datatourisme-la-plateforme-nationale-des-donnees-touristiques/"))
+    url = next(r["url"] for r in s["resources"] if r["title"] == "datatourisme-tour.csv")
+    punten = collections.defaultdict(list)
+    for r in csv.DictReader(io.StringIO(haal(url).decode("utf-8", "replace"))):
+        soort = next((s for w, s in (("WalkingTour", "wandel"), ("CyclingTour", "fiets")) if w in r["Categories_de_POI"]), None)
+        try:
+            p = (float(r["Latitude"]), float(r["Longitude"]))
+        except ValueError:
+            continue
+        if soort:
+            punten[soort].append({"soort": soort, "naam": r["Nom_du_POI"], "lat": p[0], "lon": p[1],
+                                  "tekst": r["Description"], "uri": r["URI_ID_du_POI"], "maker": r["Createur_de_la_donnee"]})
+    uit = ["# Officiele bron fr", f"- Campings en camperplaatsen: {len(campings)}"]
+    os.makedirs("uit", exist_ok=True)
+    with gzip.open("uit/officieel-fr.ndjson.gz", "wt", encoding="utf-8") as f:
+        for soort, lijst in punten.items():
+            raster = collections.defaultdict(list)
+            for x in lijst:
+                raster[routes.cel((x["lat"], x["lon"]))].append((x["lat"], x["lon"]))
+                f.write(json.dumps(x, ensure_ascii=False) + "\n")
+            met = sum(1 for _, _, p in campings if any(routes.meter(p, q) <= 3000 for k in routes.buren(p) for q in raster.get(k, ())))
+            uit.append(f"- {soort}: {len(lijst)} tochten als punt; campings met zo'n punt binnen 3 km: {met}")
+    open("uit/rapport-bron-fr.md", "w", encoding="utf-8").write("\n".join(uit) + "\n")
+
 def dag(lijst, soort):
     return {r["id"] for r in lijst if r["soort"] == soort and 2 <= r["km"] <= 60}
 
 def main(land, pad):
-    officieel = list({"no": no, "fi": fi}[land]())
+    csv.field_size_limit(10**7)
+    if land == "fr":
+        return fr(pad)
+    officieel = list({"no": no, "fi": fi, "se": se, "dk": dk, "ie": ie, "it": it}[land]())
     rel, wegen, _, campings, knopen, _ = routes.lees(pad)
     osm = [r for r in routes.bouw(rel, wegen, [], knopen) if r["compleet"] and not r["knooppuntnetwerk"]]
     for r in osm:

@@ -18,13 +18,18 @@ jobs:
         include:
           - { land: no, naam: norway }
           - { land: fi, naam: finland }
+          - { land: se, naam: sweden }
+          - { land: dk, naam: denmark }
+          - { land: ie, naam: ireland-and-northern-ireland, alt: ireland }
+          - { land: it, naam: italy }
+          - { land: fr, naam: france }
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool && python3 -m pip install --quiet osmium pyproj
       - name: Campings en OSM-routes ophalen
         run: |
           curl -fSL --retry 3 -A "Routemaatje-omgeving (info@routemaatje.nl)" -o land.osm.pbf https://download.geofabrik.de/europe/${{ matrix.naam }}-latest.osm.pbf \
-          || curl -fSL --retry 3 -A "Routemaatje-omgeving (info@routemaatje.nl)" -o land.osm.pbf https://download.openstreetmap.fr/extracts/europe/${{ matrix.naam }}-latest.osm.pbf
+          || curl -fSL --retry 3 -A "Routemaatje-omgeving (info@routemaatje.nl)" -o land.osm.pbf https://download.openstreetmap.fr/extracts/europe/${{ matrix.alt || matrix.naam }}-latest.osm.pbf
           osmium tags-filter land.osm.pbf r/route=hiking,foot,bicycle,mtb nwr/tourism=camp_site,caravan_site -o klein.osm.pbf && rm land.osm.pbf
       - run: python3 bronnen.py ${{ matrix.land }} klein.osm.pbf
       - if: always()
