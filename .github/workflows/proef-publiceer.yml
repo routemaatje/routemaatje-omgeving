@@ -1,5 +1,5 @@
 name: Proef Eropuit publiceren
-# (opnieuw 31 dec 13:15, alle landen behalve Ierland)
+# (opnieuw 31 dec, alle 20 landen)
 # Zet de tegelbestanden van de laatste export per land als release "eropuit-data" klaar. De release "data" blijft ongemoeid.
 on:
   workflow_dispatch:
