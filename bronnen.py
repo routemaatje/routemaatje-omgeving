@@ -3,7 +3,7 @@
 no: (c) Kartverket, Turrutebasen, CC BY 4.0.  fi: (c) Lipas, Jyvaskylan yliopisto, CC BY 4.0.
 se: Naturvardsverket CC0. dk: GeoFA CC BY 4.0. ie: National Trails Register CC BY 4.0.
 it: Emilia-Romagna CC BY 4.0. fr: DATAtourisme, Licence Ouverte 2.0."""
-import collections, csv, gzip, io, json, os, subprocess, sys, urllib.parse, urllib.request, zipfile
+import collections, csv, gzip, io, json, os, subprocess, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
 import xml.etree.ElementTree as ET
 import routes
 
@@ -313,7 +313,12 @@ def omzetten(bron, laag=None):
         os.remove("om.geojson")
     subprocess.run(["ogr2ogr", "-f", "GeoJSON", "-t_srs", "EPSG:4326", "-dim", "XY", "om.geojson", bron]
                    + ([laag] if laag else []), check=True, timeout=900)
-    return json.load(open("om.geojson", encoding="utf-8"))["features"]
+    ruw = open("om.geojson", "rb").read()
+    try:
+        tekst = ruw.decode("utf-8")
+    except UnicodeDecodeError:  # shapefile zonder tekenset: oude Franse codering
+        tekst = ruw.decode("latin-1")
+    return json.loads(tekst)["features"]
 
 def wfs_lagen(url):
     uit = subprocess.run(["ogrinfo", "-ro", "-q", "WFS:" + url], capture_output=True, text=True, timeout=600, check=True).stdout
@@ -338,6 +343,30 @@ def pl():
     return wfs("pl", "https://mapserver.bdl.lasy.gov.pl/arcgis/services/WFS_BDL_mapa_turystyczna/MapServer/WFSServer",
                "Lasy Panstwowe / Bank Danych o Lasach", ("szlak", "sciez", "ście", "dydakt"))
 
+def lees_frans(url):
+    url = urllib.parse.quote(url, safe=":/?&=%#+,;@!$'()*[]~")  # adressen met accenten
+    for poging in range(3):
+        try:
+            data = haal(url)
+            break
+        except urllib.error.HTTPError:
+            raise
+        except OSError:
+            if poging == 2:
+                raise
+            time.sleep(20)
+    if len(data) > 80_000_000:
+        raise ValueError("te groot")
+    if data.lstrip()[:1] == b"{":
+        open("fr.geojson", "wb").write(data)
+        return omzetten("fr.geojson")
+    if data[:2] == b"PK":
+        open("fr.zip", "wb").write(data)
+        shp = [z for z in zipfile.ZipFile("fr.zip").namelist() if z.lower().endswith((".shp", ".gpkg"))]
+        return [f for z in shp[:3] for f in omzetten(f"/vsizip/fr.zip/{z}")]
+    open("fr.gpkg", "wb").write(data)
+    return omzetten("fr.gpkg")
+
 def frp():
     mag = ("fr-lo", "lov2", "cc-by", "cc-zero")
     sets = {}
@@ -355,35 +384,29 @@ def frp():
     gebruikt, fouten, mislukt = [], [], 0
     for n, x in enumerate(sets.values()):
         res = x.get("resources", [])
-        kies = [r for r in res if (r.get("format") or "").lower() == "geojson"] or \
+        kies = [r for r in res if (r.get("format") or "").lower() == "geojson"] + \
                [r for r in res if (r.get("format") or "").lower() in ("shp", "shp.zip", "zip", "gpkg")]
         if not kies:
             continue
-        try:
-            r = kies[0]
-            data = haal(r["url"])
-            if len(data) > 80_000_000:
-                raise ValueError("te groot")
-            if data.lstrip()[:1] == b"{":
-                open("fr.geojson", "wb").write(data)
-                features = omzetten("fr.geojson")
-            elif data[:2] == b"PK":
-                open("fr.zip", "wb").write(data)
-                shp = [z for z in zipfile.ZipFile("fr.zip").namelist() if z.lower().endswith((".shp", ".gpkg"))]
-                features = [f for z in shp[:3] for f in omzetten(f"/vsizip/fr.zip/{z}")]
-            else:
-                open("fr.gpkg", "wb").write(data)
-                features = omzetten("fr.gpkg")
-            wie = (x.get("organization") or {}).get("name") or "onbekend"
-            lijst = list(bundel(features, f"frp{n}", f"{wie}, open licentie ({x.get('license')})", x["title"]))
-            if lijst:
-                gebruikt.append(f"{wie}: {x['title'][:60]} [{x.get('license')}] {len(lijst)}")
-                yield from lijst
-        except Exception as e:
-            mislukt += 1
-            fmt = ",".join(sorted({(r.get("format") or "?").lower() for r in kies}))
-            fouten.append(f"{x['title'][:45]} [{fmt}] {str(e)[:110]}")
-            print(x["title"], repr(e)[:200], flush=True)
+        wie = (x.get("organization") or {}).get("name") or "onbekend"
+        fout = []
+        for r in kies[:4]:  # lukt het ene bestand niet, dan het volgende van dezelfde dataset
+            fmt = (r.get("format") or "?").lower()
+            try:
+                features = lees_frans(r["url"])
+                lijst = list(bundel(features, f"frp{n}", f"{wie}, open licentie ({x.get('license')})", x["title"]))
+                if lijst:
+                    gebruikt.append(f"{wie}: {x['title'][:60]} [{x.get('license')}] {len(lijst)}")
+                    yield from lijst
+                    break
+                fout.append(f"{fmt} geen bruikbare lijnen")
+            except Exception as e:
+                fout.append(f"{fmt} {str(e)[:90]}")
+                print(x["title"], repr(e)[:200], flush=True)
+        else:
+            if any("geen bruikbare" not in f for f in fout):
+                mislukt += 1
+                fouten.append(f"{x['title'][:45]}: {' / '.join(fout)[:160]}")
     meld_tekst("frp-sets", f"gevonden {len(sets)}, gebruikt {len(gebruikt)}, mislukt {mislukt}")
     meld_tekst("frp-lijst", "; ".join(gebruikt)[:3500])
     meld_tekst("frp-fouten", " ;; ".join(fouten)[:3500])
