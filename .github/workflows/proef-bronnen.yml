@@ -16,15 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { land: no, naam: norway }
-          - { land: fi, naam: finland }
-          - { land: se, naam: sweden }
-          - { land: dk, naam: denmark }
-          - { land: ie, naam: ireland-and-northern-ireland, alt: ireland }
           - { land: it, naam: italy }
-          - { land: fr, naam: france }
-          - { land: by, naam: germany/bayern }
-          - { land: at, naam: austria }
+          - { land: by, naam: germany/bayern, alt: germany/bavaria }
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool gdal-bin && python3 -m pip install --quiet osmium pyproj

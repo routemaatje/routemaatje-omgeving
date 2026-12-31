@@ -169,10 +169,9 @@ def it():
     typen = [e.text for t in cap.iter() if t.tag.endswith("}FeatureType") for e in t if e.tag.endswith("}Name")]
     meld_tekst("voorbeeld-it", str(typen))
     laag = next(t for t in typen if "percors" in t.lower())
-    antwoord = haal(basis + "&request=GetFeature&outputFormat=json&srsName=EPSG%3A4326&typeNames=" + urllib.parse.quote(laag))
-    if not antwoord.lstrip().startswith(b"{"):
-        raise ValueError(antwoord[:600].decode("utf-8", "replace"))
-    d = json.loads(antwoord)
+    open("it.gml", "wb").write(haal(basis + "&request=GetFeature&typeNames=" + urllib.parse.quote(laag)))
+    subprocess.run(["ogr2ogr", "-f", "GeoJSON", "-t_srs", "EPSG:4326", "-dim", "XY", "it.geojson", "it.gml"], check=True)
+    d = json.load(open("it.geojson", encoding="utf-8"))
     meld_tekst("voorbeeld-it-velden", json.dumps([f["properties"] for f in d["features"][:2]], ensure_ascii=False))
     groep = collections.defaultdict(list)
     for f in d["features"]:
